@@ -20,7 +20,7 @@ from django.utils.text import slugify
 from . import assistente
 from .amostragem import sortear
 from .forms import CriarAvaliadoresForm, DefinicaoPesquisaForm, GabaritoForm, ImportarItensForm
-from .servicos import campos_para_exibir, diagnosticar_exibicao
+from .servicos import campos_para_exibir, diagnosticar_exibicao, resumo_itens_ouro
 from .models import (
     Atribuicao, Item, Participacao, Pergunta, Pesquisa, Populacao,
     RascunhoPesquisa, Resposta, RespostaPergunta, RespostaRotulo, Rotulo,
@@ -158,6 +158,8 @@ class PesquisaAdmin(admin.ModelAdmin):
                  name="avaliacoes_pesquisa_avaliadores"),
             path("<int:pk>/previa/", self.admin_site.admin_view(self.view_previa),
                  name="avaliacoes_pesquisa_previa"),
+            path("<int:pk>/itens-ouro/", self.admin_site.admin_view(self.view_itens_ouro),
+                 name="avaliacoes_pesquisa_itens_ouro"),
         ]
         return proprias + super().get_urls()
 
@@ -206,6 +208,62 @@ class PesquisaAdmin(admin.ModelAdmin):
             "diagnostico": diagnostico,
             "verificacoes": [v for v in verificacoes if v[3]],
             "pronta": all(ok for _, ok, _, aplicavel in verificacoes if aplicavel),
+        })
+
+    def view_itens_ouro(self, request, pk):
+        """Sessão guiada de curadoria dos itens-ouro.
+
+        Um item por vez, renderizado como o avaliador o verá, com o roteiro
+        servindo de gabarito. A alternativa — caçar itens na listagem e editar
+        JSON — é onde se erra o código da pergunta ou o formato da faixa, e um
+        gabarito errado calibra todos os avaliadores na direção errada.
+        """
+        pesquisa = get_object_or_404(Pesquisa, pk=pk)
+        perguntas = list(pesquisa.perguntas.all())
+        candidatos = Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=False)
+
+        if request.method == "POST" and request.POST.get("acao") == "remover":
+            alvo = get_object_or_404(Item, pk=request.POST.get("item"),
+                                     populacao__pesquisa=pesquisa)
+            alvo.e_ouro, alvo.gabarito, alvo.explicacao = False, {}, ""
+            alvo.save(update_fields=["e_ouro", "gabarito", "explicacao"])
+            messages.info(request, f"'{alvo.chave_externa}' deixou de ser item-ouro.")
+            return redirect("admin:avaliacoes_pesquisa_itens_ouro", pk)
+
+        item_id = request.GET.get("item") or request.POST.get("item_atual")
+        item = (Item.objects.filter(pk=item_id, populacao__pesquisa=pesquisa).first()
+                if item_id else candidatos.order_by("?").first())
+
+        formulario = GabaritoForm(
+            request.POST if request.method == "POST" and request.POST.get("acao") == "salvar" else None,
+            perguntas=perguntas, item=item,
+        )
+        if request.method == "POST" and request.POST.get("acao") == "salvar":
+            if item is None:
+                messages.error(request, "Item não encontrado.")
+            elif formulario.is_valid():
+                gabarito = formulario.gabarito()
+                if not gabarito:
+                    messages.error(
+                        request, "Nenhuma resposta esperada foi informada — o item continua comum.")
+                else:
+                    item.gabarito = gabarito
+                    item.explicacao = formulario.cleaned_data["explicacao"]
+                    item.e_ouro = True
+                    item.save(update_fields=["gabarito", "explicacao", "e_ouro"])
+                    messages.success(request, f"'{item.chave_externa}' virou item-ouro.")
+                    return redirect("admin:avaliacoes_pesquisa_itens_ouro", pk)
+
+        return render(request, "admin/avaliacoes/itens_ouro.html", {
+            **self.admin_site.each_context(request),
+            "title": f"Itens-ouro — {pesquisa.nome}",
+            "pesquisa": pesquisa,
+            "item": item,
+            "campos": campos_para_exibir(pesquisa, item) if item else [],
+            "form": formulario,
+            "resumo": resumo_itens_ouro(pesquisa),
+            "restantes": candidatos.count(),
+            "sem_roteiro": not perguntas,
         })
 
     def view_previa(self, request, pk):

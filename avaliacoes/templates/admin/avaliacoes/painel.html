@@ -54,7 +54,7 @@ que é onde o cegamento importa — e por isso ele não é exibido aqui.</p>
 <p class="barra-acoes">
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_previa' pesquisa.pk %}">Ver prévia do item</a>
   <a class="button" href="{% url 'admin:avaliacoes_item_changelist' %}?populacao__pesquisa__id__exact={{ pesquisa.pk }}">Itens</a>
-  <a class="button" href="{% url 'admin:avaliacoes_item_changelist' %}?populacao__pesquisa__id__exact={{ pesquisa.pk }}&e_ouro__exact=1">Itens-ouro</a>
+  <a class="button" href="{% url 'admin:avaliacoes_pesquisa_itens_ouro' pesquisa.pk %}">Curar itens-ouro</a>
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_avaliadores' pesquisa.pk %}">Avaliadores</a>
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_change' pesquisa.pk %}">Editar pesquisa</a>
   <a class="button" href="{% url 'analise' pesquisa.slug %}">Análise</a>

@@ -195,3 +195,69 @@ def _resolver(dados, chave):
         else:
             return None
     return valor
+
+
+# Um conjunto de itens-ouro só com casos ruins ensina o avaliador a responder
+# sempre negativo, e só com casos bons, o contrário. Classificar cada gabarito
+# permite mostrar o equilíbrio enquanto ele é montado, e não depois.
+def classificar_gabarito(pesquisa, gabarito):
+    """Devolve "bom", "ruim" ou "misto" conforme a resposta esperada."""
+    if not gabarito:
+        return None
+    veredictos = []
+    for pergunta in pesquisa.perguntas.all():
+        esperado = gabarito.get(pergunta.codigo)
+        if esperado is None:
+            continue
+        if pergunta.tipo == "binaria":
+            veredictos.append("bom" if esperado is True else "ruim")
+        elif pergunta.tipo == "escala":
+            minimo, maximo = pergunta.faixa()
+            meio = (minimo + maximo) / 2
+            faixa = esperado if isinstance(esperado, dict) else {"minimo": esperado, "maximo": esperado}
+            piso = faixa.get("minimo", minimo)
+            teto = faixa.get("maximo", maximo)
+            if piso > meio:
+                veredictos.append("bom")
+            elif teto < meio:
+                veredictos.append("ruim")
+    if not veredictos:
+        return None
+    if all(v == "bom" for v in veredictos):
+        return "bom"
+    if all(v == "ruim" for v in veredictos):
+        return "ruim"
+    return "misto"
+
+
+def resumo_itens_ouro(pesquisa):
+    """Estado da curadoria: quantos há, como estão distribuídos e o que falta."""
+    from .models import Item
+
+    itens = list(Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=True)
+                 .select_related("populacao"))
+    contagem = {"bom": 0, "ruim": 0, "misto": 0, "indefinido": 0}
+    detalhados = []
+    for item in itens:
+        classe = classificar_gabarito(pesquisa, item.gabarito) or "indefinido"
+        contagem[classe] += 1
+        detalhados.append({"item": item, "classe": classe,
+                           "tem_explicacao": bool(item.explicacao)})
+
+    # 8 a 12 é a faixa recomendada pelo protocolo: menos não cobre a sessão
+    # inteira, mais consome tempo do avaliador sem ganho de precisão.
+    alvo = max(8, pesquisa.itens_ouro_por_avaliador)
+    avisos = []
+    if len(itens) < alvo:
+        avisos.append(f"Faltam {alvo - len(itens)} para o mínimo recomendado de {alvo}.")
+    if itens and abs(contagem["bom"] - contagem["ruim"]) > max(2, len(itens) // 3):
+        avisos.append(
+            "O conjunto está desequilibrado entre casos bons e ruins — só com casos ruins, "
+            "o gabarito recompensa quem responde sempre negativo.")
+    sem_explicacao = sum(1 for d in detalhados if not d["tem_explicacao"])
+    if sem_explicacao:
+        avisos.append(
+            f"{sem_explicacao} item(ns) sem explicação: na calibração eles informam acerto e "
+            f"erro, mas não ensinam o critério.")
+    return {"itens": detalhados, "contagem": contagem, "total": len(itens),
+            "alvo": alvo, "avisos": avisos}

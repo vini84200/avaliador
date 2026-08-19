@@ -602,6 +602,74 @@ class TestesGestaoPelaInterface(BaseComPesquisa):
         self.assertFalse(item.e_ouro)
         self.assertEqual(item.gabarito, {})
 
+    def test_curadoria_de_itens_ouro(self):
+        from .models import Item
+
+        self.montar()
+        _, cliente = self._pesquisador()
+        url = f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/itens-ouro/"
+
+        corpo = cliente.get(url).content.decode()
+        self.assertIn("Candidato", corpo)
+        self.assertIn("Resposta esperada", corpo)
+
+        alvo = Item.objects.filter(populacao__pesquisa=self.pesquisa, e_ouro=False).first()
+        cliente.post(url, {
+            "acao": "salvar", "item_atual": str(alvo.pk),
+            f"min_{self.pergunta.codigo}": "4", f"max_{self.pergunta.codigo}": "5",
+            "explicacao": "Caso claramente bom.",
+        }, follow=True)
+        alvo.refresh_from_db()
+        self.assertTrue(alvo.e_ouro)
+        self.assertEqual(alvo.gabarito, {self.pergunta.codigo: {"minimo": 4, "maximo": 5}})
+
+        # E dá para desfazer.
+        cliente.post(url, {"acao": "remover", "item": str(alvo.pk)}, follow=True)
+        alvo.refresh_from_db()
+        self.assertFalse(alvo.e_ouro)
+        self.assertEqual(alvo.gabarito, {})
+
+    def test_classificacao_e_avisos_de_equilibrio(self):
+        from .models import Item
+        from .servicos import classificar_gabarito, resumo_itens_ouro
+
+        self.montar()
+        codigo = self.pergunta.codigo
+        self.assertEqual(classificar_gabarito(self.pesquisa, {codigo: {"minimo": 4, "maximo": 5}}), "bom")
+        self.assertEqual(classificar_gabarito(self.pesquisa, {codigo: {"minimo": 1, "maximo": 2}}), "ruim")
+        self.assertIsNone(classificar_gabarito(self.pesquisa, {}))
+
+        # Só casos ruins: o resumo tem de apontar o desequilíbrio.
+        for item in Item.objects.filter(populacao__pesquisa=self.pesquisa)[:6]:
+            item.e_ouro = True
+            item.gabarito = {codigo: {"minimo": 1, "maximo": 2}}
+            item.explicacao = "Ruim."
+            item.save()
+        resumo = resumo_itens_ouro(self.pesquisa)
+        self.assertEqual(resumo["contagem"]["ruim"], 6)
+        self.assertTrue(any("desequilibrado" in a for a in resumo["avisos"]))
+
+    def test_aviso_de_item_ouro_sem_explicacao(self):
+        from .models import Item
+        from .servicos import resumo_itens_ouro
+
+        self.montar()
+        item = Item.objects.filter(populacao__pesquisa=self.pesquisa).first()
+        item.e_ouro = True
+        item.gabarito = {self.pergunta.codigo: {"minimo": 4}}
+        item.explicacao = ""
+        item.save()
+        avisos = resumo_itens_ouro(self.pesquisa)["avisos"]
+        self.assertTrue(any("sem explicação" in a for a in avisos))
+
+    def test_curadoria_exige_roteiro(self):
+        self.montar()
+        self.pesquisa.perguntas.all().delete()
+        _, cliente = self._pesquisador()
+        corpo = cliente.get(
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/itens-ouro/").content.decode()
+        self.assertIn("defina o roteiro primeiro", corpo)
+
     def test_abrir_sem_filas_e_recusado(self):
         self.montar()
         _, cliente = self._pesquisador()

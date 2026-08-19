@@ -154,9 +154,7 @@ Dali saem também:
 - **Enviar dados** por população — upload de JSON, CSV ou Parquet
 - **Ver prévia do item** — renderiza um item como o avaliador o verá, com diagnóstico
   de cada campo (presença, tipo, e quais campos dos dados não estão sendo exibidos)
-- **Itens-ouro** — em cada item, *Tornar item-ouro* abre um formulário que mostra o
-  item e pede a resposta esperada respondendo ao próprio roteiro, em vez de editar
-  JSON à mão
+- **Curar itens-ouro** — sessão guiada, descrita abaixo
 
 ### Por JSON
 
@@ -270,9 +268,33 @@ docker compose exec web python manage.py importar_itens minha-pesquisa \
 O comando grava o **universo** (total do arquivo) em `tamanho_total`, não o
 tamanho da amostra — é dele que sai o rendimento estimado.
 
-### Itens-ouro
+### Itens-ouro pela interface
 
-Um registro com gabarito:
+**Curar itens-ouro**, no painel da pesquisa, abre uma sessão guiada: um candidato por
+vez renderizado como o avaliador o verá, o roteiro servindo de formulário de resposta
+esperada, e a lista do que já foi definido ao lado, com edição e remoção.
+
+O placar acompanha o que o protocolo pede enquanto o conjunto é montado, em vez de
+depois:
+
+```
+Itens-ouro 3/8     Casos bons 2     Casos ruins 1     Candidatos 147
+```
+
+E avisa sobre os três problemas que só aparecem no conjunto inteiro:
+
+- **abaixo do mínimo** de 8 itens;
+- **desequilíbrio** entre casos bons e ruins — só com casos ruins, o gabarito
+  recompensa quem responde sempre negativo;
+- **itens sem explicação** — na calibração eles informam acerto e erro, mas não
+  ensinam o critério.
+
+A classificação em "bom" ou "ruim" sai do próprio gabarito: resposta esperada acima do
+meio da escala (ou `Sim` numa binária) é caso bom; abaixo, caso ruim.
+
+### Itens-ouro pela importação
+
+Alternativamente, um registro com gabarito já no arquivo:
 
 ```json
 {

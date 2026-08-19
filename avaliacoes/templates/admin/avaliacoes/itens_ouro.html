@@ -1,0 +1,105 @@
+{% extends "admin/avaliacoes/base_gestao.html" %}
+{% block corpo %}
+<style>
+  .placar{display:flex;gap:1rem;flex-wrap:wrap;margin:0 0 1.2rem}
+  .placar div{border:1px solid #ddd;border-radius:6px;padding:.6rem .9rem;min-width:6rem}
+  .placar .n{font-size:1.5rem;font-weight:700}
+  .placar .r{font-size:.72rem;text-transform:uppercase;color:#666;letter-spacing:.04em}
+  .item{border:1px solid #ddd;border-radius:8px;padding:1rem;background:#fff;margin-bottom:1rem}
+  .campo{margin-bottom:.8rem}
+  .campo .rot{font-size:.72rem;text-transform:uppercase;color:#666}
+  .campo .val.destaque{font-size:1.2rem;font-weight:600}
+  blockquote{margin:0;padding:.6rem .9rem;background:#eef4f2;border-radius:6px}
+  .dica{color:#666;font-size:.9em}
+  .aviso{background:#fff6e5;border:1px solid #e0b184;border-radius:6px;padding:.6rem .9rem;margin-bottom:.6rem}
+  .tag{font-size:.72rem;padding:.1rem .45rem;border-radius:99px;font-weight:600}
+  .tag.bom{background:#e6f2ee;color:#1f6f5c}
+  .tag.ruim{background:#f8ece4;color:#8a4b2a}
+  .tag.misto,.tag.indefinido{background:#eee;color:#666}
+  .colunas{display:grid;grid-template-columns:1fr;gap:1.5rem}
+  @media(min-width:1100px){.colunas{grid-template-columns:1.3fr 1fr}}
+</style>
+
+{% if sem_roteiro %}
+  <p class="aviso">Esta pesquisa ainda não tem perguntas. Um item-ouro é a resposta esperada
+  ao roteiro — defina o roteiro primeiro.</p>
+{% else %}
+
+<div class="placar">
+  <div><div class="r">Itens-ouro</div><div class="n">{{ resumo.total }}/{{ resumo.alvo }}</div></div>
+  <div><div class="r">Casos bons</div><div class="n">{{ resumo.contagem.bom }}</div></div>
+  <div><div class="r">Casos ruins</div><div class="n">{{ resumo.contagem.ruim }}</div></div>
+  <div><div class="r">Candidatos</div><div class="n">{{ restantes }}</div></div>
+</div>
+
+{% for aviso in resumo.avisos %}<div class="aviso">{{ aviso }}</div>{% endfor %}
+
+<div class="colunas">
+<div>
+  <h2>Candidato</h2>
+  {% if item %}
+  <div class="item">
+    {% for campo in campos %}
+    <div class="campo">
+      <div class="rot">{{ campo.rotulo }}</div>
+      {% if campo.tipo == "citacao" %}<blockquote>{{ campo.valor|safe }}</blockquote>
+      {% elif campo.tipo == "lista" %}<ul>{% for v in campo.valor %}<li>{{ v }}</li>{% endfor %}</ul>
+      {% elif campo.tipo == "codigo" or campo.tipo == "json" %}<pre>{{ campo.valor }}</pre>
+      {% elif campo.tipo == "destaque" %}<div class="val destaque">{{ campo.valor }}</div>
+      {% else %}<div class="val">{{ campo.valor }}</div>{% endif %}
+    </div>
+    {% endfor %}
+    <p class="dica" style="margin:0">Item <code>{{ item.chave_externa }}</code></p>
+  </div>
+
+  <form method="post">{% csrf_token %}
+    <input type="hidden" name="item_atual" value="{{ item.pk }}">
+    <h3>Resposta esperada</h3>
+    <p class="dica">Preencha só o que este item deve cobrar. Em escalas, informe a
+    <strong>faixa aceita</strong> — exigir valor exato mede obediência, não competência.</p>
+    {{ form.as_p }}
+    <p>
+      <button type="submit" name="acao" value="salvar" class="default">Salvar como item-ouro</button>
+      <a class="button" href="?">Pular, ver outro</a>
+    </p>
+  </form>
+  {% else %}
+    <p class="dica">Não há mais itens comuns nesta pesquisa.</p>
+  {% endif %}
+</div>
+
+<div>
+  <h2>Já definidos</h2>
+  {% for d in resumo.itens %}
+  <div class="item" style="padding:.7rem .9rem">
+    <span class="tag {{ d.classe }}">{{ d.classe }}</span>
+    <code>{{ d.item.chave_externa }}</code>
+    {% if not d.tem_explicacao %}<span class="dica">· sem explicação</span>{% endif %}
+    <div style="margin-top:.4rem">
+      <a class="button" href="?item={{ d.item.pk }}">Editar</a>
+      <form method="post" style="display:inline">{% csrf_token %}
+        <input type="hidden" name="item" value="{{ d.item.pk }}">
+        <button type="submit" name="acao" value="remover" class="button"
+                onclick="return confirm('Remover a marcação de item-ouro?')">Remover</button>
+      </form>
+    </div>
+  </div>
+  {% empty %}<p class="dica">Nenhum ainda.</p>{% endfor %}
+</div>
+</div>
+
+<h2>Como escolher</h2>
+<ul class="dica">
+  <li><strong>Inequívocos.</strong> Dois especialistas concordariam sem discussão. Um item
+  ambíguo mede desacordo legítimo e pune o avaliador cuidadoso.</li>
+  <li><strong>Metade bons, metade ruins.</strong> Só com casos ruins, o gabarito recompensa
+  quem responde sempre negativo.</li>
+  <li><strong>Com explicação.</strong> É o texto que aparece na calibração e que de fato
+  alinha o critério — sem ele, o avaliador só descobre que errou.</li>
+  <li><strong>Indistinguíveis dos demais.</strong> Se der para reconhecer um item-ouro, ele
+  deixa de medir atenção.</li>
+</ul>
+{% endif %}
+
+<p><a class="button" href="{% url 'admin:avaliacoes_pesquisa_painel' pesquisa.pk %}">Voltar ao painel</a></p>
+{% endblock %}
