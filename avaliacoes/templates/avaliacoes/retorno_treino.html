@@ -1,0 +1,52 @@
+{% extends "avaliacoes/base.html" %}
+{% block titulo %}Calibração{% endblock %}
+
+{% block estilo %}
+.linha{display:flex;gap:1rem;align-items:baseline;padding:.6rem 0;border-bottom:1px solid var(--borda);flex-wrap:wrap}
+.linha:last-child{border-bottom:0}
+.linha .perg{flex:1 1 16rem}
+.par{font-variant-numeric:tabular-nums;font-size:.92rem}
+.certo{color:var(--acento);font-weight:600}
+.errado{color:var(--erro);font-weight:600}
+blockquote{margin:0;padding:.7rem 1rem;background:var(--acento-fraco);border-radius:7px;
+ font-family:Georgia,serif}
+{% endblock %}
+
+{% block conteudo %}
+<h1>Calibração</h1>
+<p class="sub">Compare seu julgamento com a referência. É assim que os critérios ficam
+alinhados entre avaliadores — no estudo real esta tela não aparece.</p>
+
+<div class="carta">
+  {% for campo in campos %}
+    {% if campo.tipo == "destaque" %}<div style="font-size:1.1rem;font-weight:600">{{ campo.valor }}</div>{% endif %}
+  {% endfor %}
+</div>
+
+<div class="carta">
+  {% for linha in comparacoes %}
+  <div class="linha">
+    <span class="perg">{{ linha.pergunta.texto }}</span>
+    <span class="par">você: <strong>{{ linha.respondido }}</strong></span>
+    <span class="par">referência: <strong>{{ linha.esperado }}</strong></span>
+    <span class="{% if linha.acertou %}certo{% else %}errado{% endif %}">
+      {% if linha.acertou %}de acordo{% else %}divergente{% endif %}</span>
+  </div>
+  {% empty %}
+  <p class="sub">Este item de treino não tem gabarito definido.</p>
+  {% endfor %}
+</div>
+
+{% if explicacao %}
+<h2>Por que</h2>
+<div class="carta"><blockquote>{{ explicacao|linebreaks }}</blockquote></div>
+{% endif %}
+
+<div class="aviso">
+  Divergir não é erro: se o critério da referência não lhe parece correto, anote e leve
+  à discussão de calibração. Um critério que os avaliadores não aceitam precisa ser
+  reescrito, não decorado.
+</div>
+
+<a class="botao" href="{% url 'avaliar' pesquisa.slug %}">Próximo item</a>
+{% endblock %}

@@ -1,0 +1,14 @@
+[project]
+name = "avaliador"
+version = "0.1.0"
+description = "Plataforma de validação de gerações por especialistas, com desenho cego e análise estatística."
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "django>=5.1,<6",
+    "psycopg[binary]>=3.2",
+    "whitenoise>=6.7",
+    "gunicorn>=23.0",
+]
+
+[tool.uv]
+package = false

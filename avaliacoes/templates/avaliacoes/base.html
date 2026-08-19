@@ -1,0 +1,61 @@
+{% load static %}<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{% block titulo %}Validação{% endblock %}</title>
+<style>
+:root{color-scheme:light dark;
+ --fundo:#f7f6f3;--carta:#fff;--borda:#e2dfd8;--tinta:#1b1917;--tinta2:#6a655d;
+ --acento:#2b5f52;--acento-fraco:#e8f1ee;--alerta:#8a4b2a;--alerta-fraco:#f8ece4;--erro:#8f2f2f}
+@media (prefers-color-scheme:dark){:root{
+ --fundo:#15140f;--carta:#1e1d19;--borda:#33312a;--tinta:#efece5;--tinta2:#a49e93;
+ --acento:#87cfba;--acento-fraco:#14302a;--alerta:#e2b083;--alerta-fraco:#31261b;--erro:#e59292}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--fundo);color:var(--tinta);
+ font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{background:var(--carta);border-bottom:1px solid var(--borda);padding:.85rem 1.5rem;
+ display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header .marca{font-weight:700;letter-spacing:-.01em}
+header nav{margin-left:auto;display:flex;gap:1rem;font-size:.9rem}
+main{max-width:900px;margin:0 auto;padding:2rem 1.5rem 4rem}
+h1{font-size:1.45rem;margin:0 0 .4rem;letter-spacing:-.01em}
+h2{font-size:1.1rem;margin:2rem 0 .75rem}
+p.sub{color:var(--tinta2);margin:0 0 1.5rem}
+a{color:var(--acento)}
+.carta{background:var(--carta);border:1px solid var(--borda);border-radius:10px;padding:1.25rem 1.4rem;margin-bottom:1.25rem}
+.barra{height:6px;background:var(--borda);border-radius:99px;overflow:hidden;margin:.6rem 0 0}
+.barra span{display:block;height:100%;background:var(--acento)}
+.botao{display:inline-block;background:var(--acento);color:#fff;border:0;border-radius:7px;
+ padding:.7rem 1.4rem;font:600 1rem/1 inherit;cursor:pointer;text-decoration:none}
+.botao.secundario{background:transparent;color:var(--acento);border:1px solid var(--acento)}
+.aviso{background:var(--alerta-fraco);color:var(--alerta);border:1px solid var(--alerta);
+ border-radius:8px;padding:.75rem 1rem;margin-bottom:1rem;font-size:.9rem}
+.erro{background:var(--alerta-fraco);color:var(--erro);border-color:var(--erro)}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+th,td{text-align:left;padding:.5rem .6rem;border-bottom:1px solid var(--borda);
+ font-variant-numeric:tabular-nums}
+th{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--tinta2)}
+.rolagem{overflow-x:auto}
+{% block estilo %}{% endblock %}
+</style>
+</head>
+<body>
+<header>
+  <span class="marca">Validação por especialistas</span>
+  <nav>
+    {% if user.is_authenticated %}
+      <a href="{% url 'painel' %}">Painel</a>
+      {% if user.is_staff %}<a href="/admin/">Admin</a>{% endif %}
+      <form method="post" action="{% url 'logout' %}" style="display:inline">{% csrf_token %}
+        <button type="submit" style="background:none;border:0;color:var(--acento);cursor:pointer;font:inherit">Sair</button>
+      </form>
+    {% endif %}
+  </nav>
+</header>
+<main>
+{% if messages %}{% for m in messages %}<div class="aviso {% if m.tags == 'error' %}erro{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
+{% block conteudo %}{% endblock %}
+</main>
+</body>
+</html>

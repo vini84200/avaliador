@@ -1,0 +1,11 @@
+{% extends "admin/avaliacoes/base_gestao.html" %}
+{% block corpo %}
+<p>População <strong>{{ populacao.nome }}</strong> — {{ populacao.itens.count }} itens já importados.
+Pesquisa: {{ populacao.pesquisa.nome }}.</p>
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+  {{ form.as_p }}
+  <p><input type="submit" value="Importar" class="default"></p>
+</form>
+<p style="color:#666;font-size:.9em">Cada registro do arquivo vira um item. Os campos ficam
+disponíveis para exibição conforme <em>campos_exibicao</em> da pesquisa.</p>
+{% endblock %}

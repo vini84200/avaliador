@@ -1,0 +1,229 @@
+{% extends "avaliacoes/base.html" %}
+{% block titulo %}Análise{% endblock %}
+
+{% block estilo %}
+.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem}
+.metrica .rot{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--tinta2)}
+.metrica .val{font:600 1.3rem/1.2 inherit;font-variant-numeric:tabular-nums}
+.sig{font-weight:600;color:var(--acento)}
+.nsig{color:var(--tinta2)}
+{% endblock %}
+
+{% block conteudo %}
+<h1>{{ pesquisa.nome }}</h1>
+<p class="sub">{{ total_respostas }} julgamentos enviados · {{ populacoes|length }} populações</p>
+
+{% if cega %}
+<div class="aviso">
+  <strong>Análise cega.</strong> As populações aparecem apenas por código. Conclua a leitura
+  dos resultados antes de revelar quem é quem — assim a interpretação não é guiada pela
+  expectativa sobre cada sistema.
+  <form method="post" action="{% url 'desbloquear' pesquisa.slug %}" style="margin-top:.8rem">{% csrf_token %}
+    <label style="display:block;font-size:.85rem;margin-bottom:.3rem">
+      Conclusões da leitura cega (em termos de A, B, C) — obrigatório para revelar:</label>
+    <textarea name="conclusoes_cegas" rows="4" style="width:100%;padding:.5rem;border-radius:6px;
+      border:1px solid var(--borda);background:var(--carta);color:var(--tinta);font:inherit"
+      >{{ pesquisa.conclusoes_cegas }}</textarea>
+    <button class="botao secundario" type="submit" style="margin-top:.5rem"
+            onclick="return confirm('Revelar a identidade das populações? A ação é irreversível.')">
+      Registrar e revelar populações</button>
+  </form>
+</div>
+{% else %}
+<div class="aviso">Populações reveladas{% if pesquisa.desbloqueada_em %} em {{ pesquisa.desbloqueada_em }}{% endif %}.</div>
+{% if pesquisa.conclusoes_cegas %}
+<div class="carta"><strong>Conclusões registradas antes do desbloqueio</strong>
+  <p style="white-space:pre-wrap;margin:.5rem 0 0">{{ pesquisa.conclusoes_cegas }}</p></div>
+{% endif %}
+{% endif %}
+
+{% if excluidos %}
+<div class="aviso">
+  <strong>{{ excluidos|length }} avaliador(es) excluído(s) da análise primária.</strong>
+  A versão sem exclusão alguma aparece ao final — se as conclusões divergirem, essa
+  divergência é o resultado principal a comunicar.
+</div>
+{% endif %}
+
+<p><a class="botao secundario" href="{% url 'exportar' pesquisa.slug %}">Exportar CSV (formato longo)</a></p>
+
+{% for bloco in perguntas %}
+<h2>{{ bloco.pergunta.texto }}</h2>
+
+<div class="carta">
+  <div class="rolagem">
+  <table>
+    <thead><tr><th>População</th><th>n</th><th>Mediana</th><th>IC 95%</th><th>IQR</th><th>Média</th></tr></thead>
+    <tbody>
+    {% for linha in bloco.por_populacao %}
+      <tr>
+        <td>{{ linha.rotulo }}</td>
+        <td>{{ linha.n }}</td>
+        {% if linha.descritivas %}
+          <td><strong>{{ linha.descritivas.mediana }}</strong></td>
+          <td>{% if linha.descritivas.ic95_mediana %}[{{ linha.descritivas.ic95_mediana.0 }}, {{ linha.descritivas.ic95_mediana.1 }}]{% else %}—{% endif %}</td>
+          <td>{{ linha.descritivas.q1 }}–{{ linha.descritivas.q3 }}</td>
+          <td>{{ linha.descritivas.media }}</td>
+        {% else %}
+          <td colspan="4">
+            {% for valor, quantidade, pct in linha.distribuicao %}{{ valor }}: {{ quantidade }} ({{ pct }}%){% if not forloop.last %} · {% endif %}{% endfor %}
+          </td>
+        {% endif %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+
+  {% if bloco.comparacao %}
+    <p style="margin:1.2rem 0 .4rem;font-size:.9rem">
+      <strong>Kruskal-Wallis:</strong> H = {{ bloco.comparacao.global.h }},
+      gl = {{ bloco.comparacao.global.gl }}, p = {{ bloco.comparacao.global.p }}
+    </p>
+    <div class="rolagem">
+    <table>
+      <thead><tr><th>Par</th><th>n</th><th>p</th><th>p ajustado (Holm)</th><th>δ de Cliff</th><th>Magnitude</th></tr></thead>
+      <tbody>
+      {% for par in bloco.comparacao.pares %}
+        <tr>
+          <td>{{ par.rotulo }}</td>
+          <td>{{ par.teste.n_a }} / {{ par.teste.n_b }}</td>
+          <td>{% if par.p %}{{ par.p }}{% else %}—{% endif %}</td>
+          <td class="{% if par.p_ajustado and par.p_ajustado < 0.05 %}sig{% else %}nsig{% endif %}">
+            {% if par.p_ajustado %}{{ par.p_ajustado }}{% else %}—{% endif %}</td>
+          <td>{{ par.delta|default:"—" }}{% if par.delta_ic %}
+              <span class="sub">[{{ par.delta_ic.0 }}, {{ par.delta_ic.1 }}]</span>{% endif %}</td>
+          <td>{{ par.magnitude }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <p class="sub" style="font-size:.83rem;margin-top:.6rem">
+      Só o p ajustado deve ser lido como evidência: são várias comparações sobre os mesmos dados.
+      O δ de Cliff mede a magnitude — uma diferença significante e desprezível não é achado prático.
+    </p>
+  {% endif %}
+
+  {% if cega %}<p class="sub" style="font-size:.83rem;margin-top:1rem">
+    Rendimento estimado fica oculto na fase cega: ele expõe o tamanho de cada população,
+    que identifica a execução para quem montou o estudo.</p>{% endif %}
+  {% for linha in bloco.por_populacao %}{% if linha.rendimento %}
+    {% if forloop.first %}<p style="margin:1.2rem 0 .3rem;font-size:.9rem"><strong>Rendimento estimado</strong>
+      <span class="sub">(precisão × total da população — o número comparável quando os tamanhos diferem)</span></p>{% endif %}
+    <div style="font-size:.9rem">{{ linha.rotulo }}:
+      <strong>{{ linha.rendimento.rendimento }}</strong> itens aproveitáveis
+      <span class="sub">[{{ linha.rendimento.rendimento_ic.0 }}, {{ linha.rendimento.rendimento_ic.1 }}]
+      de {{ linha.rendimento.total_populacao }} · precisão {{ linha.rendimento.proporcao }}</span></div>
+  {% endif %}{% endfor %}
+
+  <p style="margin:1.2rem 0 0;font-size:.9rem">
+    <strong>Concordância entre avaliadores (α de Krippendorff):</strong>
+    {% if bloco.alpha is not None %}{{ bloco.alpha }}{% else %}—{% endif %}
+    — {{ bloco.alpha_leitura }}
+    <span class="sub">({{ bloco.itens_sobrepostos }} itens com dois ou mais julgamentos)</span>
+  </p>
+</div>
+{% endfor %}
+
+{% if rotulos %}
+<h2>Problemas marcados</h2>
+<div class="carta rolagem">
+<table>
+  <thead><tr><th>Problema</th>{% for cab in cabecalhos_populacao %}<th>{{ cab }}</th>{% endfor %}</tr></thead>
+  <tbody>
+  {% for linha in rotulos %}
+    <tr>
+      <td>{{ linha.rotulo.nome }}</td>
+      {% for celula in linha.celulas %}
+        <td>{% if celula.taxa is not None %}{{ celula.taxa }}% <span class="sub">({{ celula.marcadas }}/{{ celula.total }})</span>{% else %}—{% endif %}</td>
+      {% endfor %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+<h2>Verificações obrigatórias antes de interpretar</h2>
+
+<div class="carta">
+  <strong>Efeito de ordem</strong>
+  <p class="sub" style="font-size:.85rem;margin:.2rem 0 .6rem">Posição na fila contra nota.
+  Correlação relevante indica fadiga ou aprendizado, e a posição precisa entrar como covariável.</p>
+  {% for e in efeito_de_ordem %}
+    <div style="font-size:.9rem" class="{% if e.preocupante %}errado{% endif %}">
+      {{ e.pergunta.texto }}: ρ = {{ e.rho|default:"—" }}
+      {% if e.p is not None %}(p = {{ e.p }}){% endif %}
+      <span class="sub">n = {{ e.n }}</span>
+      {% if e.preocupante %} — <strong>investigar</strong>{% endif %}
+    </div>
+  {% empty %}<p class="sub">Sem dados suficientes.</p>{% endfor %}
+</div>
+
+{% for c in consistencia_avaliadores %}
+<div class="carta">
+  <strong>Consistência entre avaliadores ({{ c.par }})</strong>
+  <p class="sub" style="font-size:.85rem;margin:.2rem 0 .6rem">Cada avaliador julga itens de
+  todas as populações, servindo como seu próprio controle. Sinais divergentes significam que o
+  agregado não deve ser lido como efeito da população.</p>
+  {% for l in c.linhas %}
+    <div style="font-size:.9rem">{{ l.participacao.avaliador }}: δ = {{ l.delta|default:"—" }}
+      ({{ l.sinal }}) <span class="sub">n = {{ l.n_a }}/{{ l.n_b }}</span></div>
+  {% endfor %}
+  <p style="margin:.6rem 0 0" class="{% if c.consistente %}certo{% else %}errado{% endif %}">
+    {% if c.consistente %}Sinal consistente entre avaliadores.{% else %}
+    Sinais divergentes — não interprete o agregado como efeito da população.{% endif %}</p>
+</div>
+{% endfor %}
+
+{% for e in especialistas %}
+<div class="carta">
+  <strong>Especialistas contra não-especialistas ({{ e.par }})</strong>
+  {% for l in e.linhas %}
+    <div style="font-size:.9rem">{{ l.subamostra }}: δ = {{ l.delta|default:"—" }}
+      ({{ l.magnitude }}) <span class="sub">n = {{ l.n.0 }}/{{ l.n.1 }}</span></div>
+  {% endfor %}
+  <p style="margin:.6rem 0 0" class="{% if e.concordam %}certo{% else %}errado{% endif %}">
+    {% if e.concordam %}As subamostras concordam na direção.{% else %}
+    Divergem — a conclusão vale a subamostra de especialistas, e a divergência deve ser reportada.{% endif %}</p>
+</div>
+{% endfor %}
+
+{% if perguntas_sem_exclusao %}
+<h2>Análise sem exclusões (paralela)</h2>
+<div class="carta">
+  {% for bloco in perguntas_sem_exclusao %}
+    <div style="margin-bottom:.8rem"><strong>{{ bloco.pergunta.texto }}</strong>
+    {% for linha in bloco.por_populacao %}
+      <div style="font-size:.9rem">{{ linha.rotulo }}: mediana
+        {% if linha.descritivas %}{{ linha.descritivas.mediana }}{% else %}—{% endif %}
+        <span class="sub">n = {{ linha.n }}</span></div>
+    {% endfor %}</div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<h2>Qualidade dos avaliadores</h2>
+<div class="carta rolagem">
+<table>
+  <thead><tr><th>Avaliador</th><th>Progresso</th><th>Itens-ouro</th><th>Reteste (idêntico)</th><th>Reteste (dif. média)</th><th>Tempo mediano</th></tr></thead>
+  <tbody>
+  {% for a in avaliadores %}
+    <tr>
+      <td>{{ a.participacao.avaliador }}{% if not a.participacao.e_especialista %} <span class="sub">(não-especialista)</span>{% endif %}</td>
+      <td>{{ a.feitas }}/{{ a.total }}</td>
+      <td>{% if a.ouro_taxa is not None %}{{ a.ouro_taxa }}% <span class="sub">({{ a.ouro_acertos }}/{{ a.ouro_tentativas }})</span>{% else %}—{% endif %}</td>
+      <td>{% if a.reteste.n %}{{ a.reteste.taxa_identica }} <span class="sub">(n={{ a.reteste.n }})</span>{% else %}—{% endif %}</td>
+      <td>{{ a.reteste.diferenca_media|default:"—" }}</td>
+      <td>{{ a.tempo_mediano }}s</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="sub" style="font-size:.83rem">
+  Critérios de exclusão devem ser fixados antes de olhar os resultados. Excluir avaliadores
+  depois, com base em quanto concordam com o desfecho esperado, é viés de seleção.
+</p>
+{% endblock %}

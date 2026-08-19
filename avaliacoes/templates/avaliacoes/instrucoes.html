@@ -1,0 +1,12 @@
+{% extends "avaliacoes/base.html" %}
+{% block titulo %}Instruções{% endblock %}
+{% block conteudo %}
+<h1>{{ pesquisa.nome }}</h1>
+<div class="carta">{{ pesquisa.instrucoes|linebreaks }}</div>
+<div class="aviso">
+  Avalie cada item isoladamente, pelo que está na tela. Os itens vêm de fontes diferentes,
+  em ordem sorteada, e você não saberá qual é qual — isso é intencional. Não é possível
+  voltar a um item já enviado.
+</div>
+<a class="botao" href="{% url 'avaliar' pesquisa.slug %}">Começar</a>
+{% endblock %}

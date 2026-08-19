@@ -1,0 +1,601 @@
+"""Testes do que pode estar errado sem dar erro.
+
+O foco não é cobertura de linhas: é verificar as propriedades das quais o valor
+científico do sistema depende — que a estatística calcula o que diz calcular,
+que o sorteio é balanceado e reprodutível, e que o cegamento não vaza.
+"""
+import json
+
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+
+from . import estatistica
+from .amostragem import planejar_pesquisa, sortear
+from .models import (
+    Atribuicao, Item, Participacao, Pergunta, Pesquisa, Populacao,
+    Resposta, RespostaPergunta,
+)
+
+
+class TestesEstatistica(TestCase):
+    def test_mediana_e_percentis(self):
+        self.assertEqual(estatistica.percentil([1, 2, 3, 4], 0.5), 2.5)
+        self.assertEqual(estatistica.percentil([5], 0.5), 5.0)
+        self.assertIsNone(estatistica.percentil([], 0.5))
+
+    def test_delta_de_cliff_reconhece_separacao_total(self):
+        # Todo valor de a é maior que todo valor de b: delta tem de ser 1.
+        self.assertEqual(estatistica.delta_de_cliff([4, 5, 5], [1, 2, 2]), 1.0)
+        self.assertEqual(estatistica.delta_de_cliff([1, 2], [1, 2]), 0.0)
+        self.assertEqual(estatistica.classificar_delta(1.0), "grande")
+        self.assertEqual(estatistica.classificar_delta(0.05), "desprezível")
+
+    def test_mann_whitney_detecta_diferenca_clara(self):
+        a = [5] * 12
+        b = [1] * 12
+        resultado = estatistica.mann_whitney(a, b)
+        self.assertLess(resultado["p"], 0.001)
+
+    def test_mann_whitney_nao_inventa_p_em_amostra_minuscula(self):
+        resultado = estatistica.mann_whitney([5, 4], [1, 2])
+        self.assertIsNone(resultado["p"])
+        self.assertIn("aviso", resultado)
+
+    def test_kruskal_wallis_sem_diferenca(self):
+        resultado = estatistica.kruskal_wallis([[3, 3, 3, 3], [3, 3, 3, 3]])
+        self.assertGreater(resultado["p"], 0.05)
+
+    def test_holm_e_monotonico_e_mais_conservador_que_o_bruto(self):
+        ajustados = estatistica.corrigir_holm([("a", 0.01), ("b", 0.04), ("c", 0.5)])
+        valores = [p_aj for _, _, p_aj in ajustados]
+        self.assertEqual(valores, sorted(valores))
+        for _, bruto, ajustado in ajustados:
+            self.assertGreaterEqual(ajustado, bruto)
+
+    def test_alpha_concordancia_perfeita_e_discordancia(self):
+        perfeito = {"i1": [4, 4], "i2": [2, 2], "i3": [5, 5]}
+        self.assertGreater(estatistica.alpha_krippendorff(perfeito), 0.99)
+
+        discordante = {"i1": [1, 5], "i2": [5, 1], "i3": [1, 5], "i4": [5, 1]}
+        self.assertLess(estatistica.alpha_krippendorff(discordante), 0.0)
+
+    def test_alpha_none_sem_sobreposicao(self):
+        # Nenhum item com dois julgamentos: concordância é indefinida, não zero.
+        self.assertIsNone(estatistica.alpha_krippendorff({"i1": [3], "i2": [4]}))
+
+    def test_gabarito_aceita_faixa(self):
+        self.assertTrue(estatistica.avaliar_acerto_ouro(4, {"minimo": 3, "maximo": 5}))
+        self.assertFalse(estatistica.avaliar_acerto_ouro(2, {"minimo": 3, "maximo": 5}))
+        self.assertTrue(estatistica.avaliar_acerto_ouro(True, True))
+
+
+class BaseComPesquisa(TestCase):
+    def montar(self, n_populacoes=2, itens_por_populacao=40, n_avaliadores=3, **extra):
+        config = {
+            "itens_por_avaliador": 20,
+            "fracao_sobreposicao": 0.25,
+            "fracao_reteste": 0.1,
+            "itens_ouro_por_avaliador": 2,
+        }
+        config.update(extra)
+        self.pesquisa = Pesquisa.objects.create(
+            nome="Estudo", slug="estudo", estado=Pesquisa.Estado.COLETA,
+            campos_exibicao=[{"chave": "nome", "rotulo": "Nome", "tipo": "texto"}],
+            **config,
+        )
+        self.pergunta = Pergunta.objects.create(
+            pesquisa=self.pesquisa, codigo="nota", texto="Nota?",
+            tipo=Pergunta.Tipo.ESCALA, opcoes={"minimo": 1, "maximo": 5},
+        )
+        self.populacoes = []
+        for i in range(n_populacoes):
+            populacao = Populacao.objects.create(
+                pesquisa=self.pesquisa, codigo=chr(ord("A") + i), nome=f"sistema-{i}"
+            )
+            self.populacoes.append(populacao)
+            Item.objects.bulk_create([
+                Item(populacao=populacao, chave_externa=f"i{i}-{j}", dados={"nome": f"ent {i}-{j}"})
+                for j in range(itens_por_populacao)
+            ])
+            Item.objects.create(
+                populacao=populacao, chave_externa=f"ouro-{i}", dados={"nome": "ouro"},
+                e_ouro=True, gabarito={"nota": {"minimo": 4, "maximo": 5}},
+            )
+
+        Usuario = get_user_model()
+        self.participacoes = []
+        for i in range(n_avaliadores):
+            usuario = Usuario.objects.create_user(f"aval{i}", password="senha-de-teste-123")
+            self.participacoes.append(
+                Participacao.objects.create(pesquisa=self.pesquisa, avaliador=usuario)
+            )
+
+
+class TestesAmostragem(BaseComPesquisa):
+    def test_fila_e_balanceada_entre_populacoes(self):
+        self.montar()
+        sortear(self.pesquisa)
+        for participacao in self.participacoes:
+            contagem = {}
+            for atribuicao in participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.NORMAL):
+                pop = atribuicao.item.populacao.codigo
+                contagem[pop] = contagem.get(pop, 0) + 1
+            # Diferença de no máximo 1 entre populações — o desbalanceamento
+            # confundiria efeito de população com efeito de avaliador.
+            self.assertLessEqual(max(contagem.values()) - min(contagem.values()), 1, contagem)
+
+    def test_sorteio_e_reprodutivel_pela_semente(self):
+        self.montar()
+        primeiro = planejar_pesquisa(self.pesquisa)
+        segundo = planejar_pesquisa(self.pesquisa)
+        chaves = lambda plano: {
+            p.id: [(item.id, tipo) for item, tipo, _ in fila] for p, fila in plano.items()
+        }
+        self.assertEqual(chaves(primeiro), chaves(segundo))
+
+    def test_ha_sobreposicao_entre_avaliadores(self):
+        self.montar()
+        sortear(self.pesquisa)
+        conjuntos = [
+            {a.item_id for a in p.atribuicoes.filter(tipo=Atribuicao.Tipo.NORMAL)}
+            for p in self.participacoes
+        ]
+        comuns = set.intersection(*conjuntos)
+        self.assertGreater(len(comuns), 0, "sem sobreposição não há como medir concordância")
+
+    def test_reteste_aparece_depois_e_aponta_para_a_origem(self):
+        self.montar()
+        sortear(self.pesquisa)
+        encontrou = False
+        for participacao in self.participacoes:
+            for atribuicao in participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.RETESTE):
+                encontrou = True
+                self.assertIsNotNone(atribuicao.original)
+                self.assertEqual(atribuicao.item_id, atribuicao.original.item_id)
+                self.assertGreater(atribuicao.ordem, atribuicao.original.ordem)
+        self.assertTrue(encontrou, "nenhum reteste gerado")
+
+    def test_nao_entrega_itens_equivalentes_ao_mesmo_avaliador(self):
+        # Mesma entidade extraída pelas duas populações: um avaliador não pode
+        # julgar as duas versões, sob pena de ancorar a segunda nota na primeira.
+        self.montar(itens_por_populacao=40)
+        for indice, populacao in enumerate(self.populacoes):
+            for j, item in enumerate(populacao.itens.filter(e_ouro=False)):
+                item.chave_equivalencia = f"entidade-{j}"
+                item.save(update_fields=["chave_equivalencia"])
+        sortear(self.pesquisa)
+        for participacao in self.participacoes:
+            chaves = [
+                a.item.chave_equivalencia
+                for a in participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.NORMAL)
+            ]
+            self.assertEqual(len(chaves), len(set(chaves)), "equivalentes repetidos na mesma fila")
+
+    def test_itens_ouro_entram_na_fila(self):
+        self.montar()
+        sortear(self.pesquisa)
+        for participacao in self.participacoes:
+            self.assertEqual(participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.OURO).count(), 2)
+
+    def test_sortear_nao_apaga_trabalho_ja_feito(self):
+        self.montar()
+        sortear(self.pesquisa)
+        participacao = self.participacoes[0]
+        atribuicao = participacao.atribuicoes.first()
+        resposta = Resposta.objects.create(atribuicao=atribuicao)
+        resposta.marcar_enviada()
+        antes = list(participacao.atribuicoes.values_list("id", flat=True))
+
+        sortear(self.pesquisa, substituir=True)
+        self.assertEqual(list(participacao.atribuicoes.values_list("id", flat=True)), antes)
+
+
+class TestesCegamento(BaseComPesquisa):
+    def test_tela_de_avaliacao_nao_revela_a_populacao(self):
+        self.montar()
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        resposta = cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+        self.assertEqual(resposta.status_code, 200)
+        corpo = resposta.content.decode()
+        for populacao in self.populacoes:
+            self.assertNotIn(populacao.nome, corpo)
+
+    def test_analise_esconde_nomes_ate_o_desbloqueio(self):
+        self.montar()
+        self.assertTrue(self.pesquisa.cega)
+        self.assertNotIn("sistema-0", self.pesquisa.rotulo_populacao(self.populacoes[0]))
+        self.pesquisa.desbloquear()
+        self.assertIn("sistema-0", self.pesquisa.rotulo_populacao(self.populacoes[0]))
+
+    def test_exportacao_omite_nome_da_populacao_enquanto_cega(self):
+        from .exportacao import exportar_respostas_csv
+
+        self.montar()
+        sortear(self.pesquisa)
+        atribuicao = self.participacoes[0].atribuicoes.first()
+        resposta = Resposta.objects.create(atribuicao=atribuicao)
+        RespostaPergunta.objects.create(resposta=resposta, pergunta=self.pergunta, valor=4)
+        resposta.marcar_enviada()
+
+        csv_cego = exportar_respostas_csv(self.pesquisa)
+        self.assertNotIn("sistema-", csv_cego)
+        self.pesquisa.desbloquear()
+        self.assertIn("sistema-", exportar_respostas_csv(self.pesquisa))
+
+
+class TestesTreino(BaseComPesquisa):
+    def _montar_treino(self):
+        self.montar(n_avaliadores=1)
+        treino = Pesquisa.objects.create(
+            nome="Calibração", slug="calibracao", estado=Pesquisa.Estado.COLETA,
+            modo_treino=True, itens_por_avaliador=2, fracao_sobreposicao=0.0,
+            fracao_reteste=0.0, itens_ouro_por_avaliador=0,
+            campos_exibicao=self.pesquisa.campos_exibicao,
+        )
+        Pergunta.objects.create(
+            pesquisa=treino, codigo="nota", texto="Nota?",
+            tipo=Pergunta.Tipo.ESCALA, opcoes={"minimo": 1, "maximo": 5},
+        )
+        populacao = Populacao.objects.create(pesquisa=treino, codigo="T", nome="externa")
+        for j in range(2):
+            Item.objects.create(
+                populacao=populacao, chave_externa=f"t{j}", dados={"nome": f"treino {j}"},
+                gabarito={"nota": {"minimo": 4, "maximo": 5}},
+                explicacao="Porque sim.",
+            )
+        Participacao.objects.create(pesquisa=treino, avaliador=self.participacoes[0].avaliador)
+        self.pesquisa.treino = treino
+        self.pesquisa.save()
+        sortear(treino)
+        sortear(self.pesquisa)
+        return treino
+
+    def test_estudo_principal_fica_bloqueado_ate_o_treino_terminar(self):
+        treino = self._montar_treino()
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        resposta = cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+        self.assertRedirects(resposta, f"/p/{treino.slug}/avaliar/")
+
+    def test_treino_mostra_o_gabarito_apos_responder(self):
+        treino = self._montar_treino()
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        pergunta = treino.perguntas.first()
+        cliente.get(f"/p/{treino.slug}/avaliar/")
+        resposta = cliente.post(f"/p/{treino.slug}/avaliar/", {f"pergunta_{pergunta.id}": "2"})
+        self.assertEqual(resposta.status_code, 200)  # não redireciona: mostra o retorno
+        corpo = resposta.content.decode()
+        self.assertIn("divergente", corpo)   # respondeu 2, esperado 4-5
+        self.assertIn("Porque sim.", corpo)
+
+    def test_principal_libera_quando_o_treino_termina(self):
+        treino = self._montar_treino()
+        participacao = treino.participacoes.first()
+        for atribuicao in participacao.atribuicoes.all():
+            r = Resposta.objects.create(atribuicao=atribuicao)
+            r.marcar_enviada()
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        resposta = cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+        self.assertEqual(resposta.status_code, 200)
+
+    def test_estudo_real_nunca_mostra_gabarito(self):
+        self._montar_treino()
+        # Marca o item do estudo principal como ouro, com gabarito preenchido.
+        participacao = self.participacoes[0]
+        atribuicao = participacao.atribuicoes.first()
+        atribuicao.item.gabarito = {"nota": 5}
+        atribuicao.item.explicacao = "SEGREDO DO GABARITO"
+        atribuicao.item.save()
+        treino_part = self.pesquisa.treino.participacoes.first()
+        for a in treino_part.atribuicoes.all():
+            Resposta.objects.create(atribuicao=a).marcar_enviada()
+
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+        resposta = cliente.post(
+            f"/p/{self.pesquisa.slug}/avaliar/", {f"pergunta_{self.pergunta.id}": "1"}
+        )
+        self.assertEqual(resposta.status_code, 302)  # segue direto para o próximo
+        self.assertNotIn("SEGREDO", resposta.content.decode())
+
+
+class TestesGarantiasDoProtocolo(BaseComPesquisa):
+    def _responder_tudo(self, notas):
+        for participacao in self.participacoes:
+            for atribuicao in participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.NORMAL):
+                r = Resposta.objects.create(atribuicao=atribuicao)
+                RespostaPergunta.objects.create(
+                    resposta=r, pergunta=self.pergunta,
+                    valor=notas[atribuicao.item.populacao.codigo],
+                )
+                r.marcar_enviada()
+
+    def test_desbloqueio_exige_conclusoes_cegas(self):
+        self.montar()
+        self.assertFalse(self.pesquisa.pode_desbloquear())
+        usuario = get_user_model().objects.create_user("coord", password="s", is_staff=True)
+        cliente = Client()
+        cliente.login(username="coord", password="s")
+
+        cliente.post(f"/p/{self.pesquisa.slug}/analise/desbloquear/", {})
+        self.pesquisa.refresh_from_db()
+        self.assertIsNone(self.pesquisa.desbloqueada_em, "revelou sem registrar conclusões")
+
+        cliente.post(f"/p/{self.pesquisa.slug}/analise/desbloquear/",
+                     {"conclusoes_cegas": "A parece melhor que B."})
+        self.pesquisa.refresh_from_db()
+        self.assertIsNotNone(self.pesquisa.desbloqueada_em)
+        self.assertIn("A parece melhor", self.pesquisa.conclusoes_cegas)
+
+    def test_rendimento_usa_o_total_da_populacao(self):
+        from .analise import montar_analise
+
+        self.montar()
+        for populacao in self.populacoes:
+            populacao.tamanho_total = 1000 if populacao.codigo == "A" else 100
+            populacao.save()
+        sortear(self.pesquisa)
+        self._responder_tudo({"A": 4, "B": 5})
+
+        # Cega, o rendimento não aparece: ele revelaria o tamanho da população.
+        bloco_cego = montar_analise(self.pesquisa)["perguntas"][0]
+        self.assertNotIn("rendimento", bloco_cego["por_populacao"][0])
+
+        self.pesquisa.conclusoes_cegas = "registrado"
+        self.pesquisa.desbloquear()
+        bloco = montar_analise(self.pesquisa)["perguntas"][0]
+        por_codigo = {l["populacao"].codigo: l for l in bloco["por_populacao"]}
+        # B tem nota melhor, mas A é 10x maior: o rendimento inverte a leitura.
+        self.assertGreater(por_codigo["A"]["rendimento"]["rendimento"],
+                           por_codigo["B"]["rendimento"]["rendimento"])
+        self.assertEqual(por_codigo["A"]["rendimento"]["total_populacao"], 1000)
+
+    def test_excluidos_saem_da_primaria_e_analise_paralela_aparece(self):
+        from .analise import montar_analise
+
+        self.montar()
+        sortear(self.pesquisa)
+        self._responder_tudo({"A": 5, "B": 1})
+        excluido = self.participacoes[0]
+        excluido.excluida = True
+        excluido.motivo_exclusao = "acerto em itens-ouro abaixo do limiar"
+        excluido.save()
+
+        dados = montar_analise(self.pesquisa)
+        self.assertEqual(len(dados["excluidos"]), 1)
+        self.assertIsNotNone(dados["perguntas_sem_exclusao"])
+        n_primaria = dados["perguntas"][0]["por_populacao"][0]["n"]
+        n_completa = dados["perguntas_sem_exclusao"][0]["por_populacao"][0]["n"]
+        self.assertLess(n_primaria, n_completa)
+
+    def test_verificacoes_de_ordem_e_consistencia_rodam(self):
+        from .analise import montar_analise
+
+        self.montar()
+        sortear(self.pesquisa)
+        self._responder_tudo({"A": 5, "B": 1})
+        dados = montar_analise(self.pesquisa)
+        self.assertTrue(dados["efeito_de_ordem"])
+        self.assertTrue(dados["consistencia_avaliadores"])
+        # Todos os avaliadores viram a mesma diferença: o sinal tem de ser consistente.
+        self.assertTrue(dados["consistencia_avaliadores"][0]["consistente"])
+
+    def test_pre_requisito_bloqueia_o_estudo_seguinte(self):
+        self.montar(n_avaliadores=1)
+        primeiro = self.pesquisa
+        segundo = Pesquisa.objects.create(
+            nome="Segundo", slug="segundo", estado=Pesquisa.Estado.COLETA,
+            requer=primeiro, campos_exibicao=primeiro.campos_exibicao,
+        )
+        Participacao.objects.create(pesquisa=segundo, avaliador=self.participacoes[0].avaliador)
+        sortear(primeiro)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        resposta = cliente.get(f"/p/{segundo.slug}/avaliar/")
+        self.assertRedirects(resposta, f"/p/{primeiro.slug}/avaliar/")
+
+
+class TestesGestaoPelaInterface(BaseComPesquisa):
+    """O pesquisador precisa conduzir o estudo inteiro sem linha de comando."""
+
+    def _pesquisador(self):
+        from django.contrib.auth.models import Group
+
+        usuario = get_user_model().objects.create_user("pesq", password="senha-de-teste-123")
+        usuario.is_staff = True
+        usuario.save()
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
+        cliente = Client()
+        cliente.login(username="pesq", password="senha-de-teste-123")
+        return usuario, cliente
+
+    def test_grupo_pesquisador_existe_com_permissoes(self):
+        from django.contrib.auth.models import Group
+
+        grupo = Group.objects.get(name="Pesquisador")
+        codigos = set(grupo.permissions.values_list("codename", flat=True))
+        self.assertIn("add_pesquisa", codigos)
+        self.assertIn("add_item", codigos)
+        self.assertIn("view_resposta", codigos)
+        # Resultado de avaliação não pode ser editado por quem conduz o estudo.
+        self.assertNotIn("change_resposta", codigos)
+
+    def test_pesquisador_acessa_gestao_mas_nao_e_superusuario(self):
+        usuario, cliente = self._pesquisador()
+        self.assertFalse(usuario.is_superuser)
+        self.assertEqual(cliente.get("/admin/avaliacoes/pesquisa/").status_code, 200)
+        self.assertEqual(cliente.get("/admin/avaliacoes/populacao/").status_code, 200)
+
+    def test_cria_pesquisa_por_definicao_na_interface(self):
+        _, cliente = self._pesquisador()
+        definicao = {
+            "nome": "Estudo pela interface",
+            "campos_exibicao": [{"chave": "texto", "rotulo": "Texto", "tipo": "texto"}],
+            "perguntas": [{"codigo": "nota", "texto": "Nota?", "tipo": "escala",
+                           "opcoes": {"minimo": 1, "maximo": 5}}],
+            "populacoes": [{"nome": "sistema-1"}, {"nome": "sistema-2"}],
+        }
+        resposta = cliente.post(
+            "/admin/avaliacoes/pesquisa/nova-por-definicao/",
+            {"definicao": json.dumps(definicao)}, follow=True,
+        )
+        self.assertEqual(resposta.status_code, 200)
+        nova = Pesquisa.objects.get(slug="estudo-pela-interface")
+        self.assertEqual(nova.perguntas.count(), 1)
+        self.assertEqual(nova.populacoes.count(), 2)
+
+    def test_importa_itens_por_upload(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        self.montar()
+        _, cliente = self._pesquisador()
+        populacao = self.populacoes[0]
+        antes = populacao.itens.count()
+        registros = [{"id": f"r{i}", "texto": f"conteudo {i}", "chave": f"obj{i}"} for i in range(5)]
+        arquivo = SimpleUploadedFile("itens.json", json.dumps(registros).encode(),
+                                     content_type="application/json")
+        resposta = cliente.post(
+            f"/admin/avaliacoes/populacao/{populacao.pk}/importar/",
+            {"arquivo": arquivo, "chave_externa": "id", "chave_equivalencia": "chave"},
+            follow=True,
+        )
+        self.assertEqual(resposta.status_code, 200)
+        self.assertEqual(populacao.itens.count(), antes + 5)
+        importado = populacao.itens.get(chave_externa="r3")
+        self.assertEqual(importado.dados["texto"], "conteudo 3")
+        self.assertEqual(importado.chave_equivalencia, "obj3")
+
+    def test_inclui_avaliadores_pela_interface(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        resposta = cliente.post(
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/avaliadores/",
+            {"usuarios": "novo1\nnovo2", "e_especialista": "on"},
+        )
+        self.assertEqual(resposta.status_code, 200)
+        self.assertTrue(self.pesquisa.participacoes.filter(avaliador__username="novo1").exists())
+        # A senha aparece uma única vez, na resposta.
+        self.assertIn("novo1", resposta.content.decode())
+
+    def test_acao_sortear_e_abrir_pela_interface(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save()
+
+        cliente.post("/admin/avaliacoes/pesquisa/", {
+            "action": "acao_sortear", "_selected_action": [str(self.pesquisa.pk)],
+        }, follow=True)
+        self.assertTrue(Atribuicao.objects.filter(participacao__pesquisa=self.pesquisa).exists())
+
+        cliente.post("/admin/avaliacoes/pesquisa/", {
+            "action": "acao_abrir", "_selected_action": [str(self.pesquisa.pk)],
+        }, follow=True)
+        self.pesquisa.refresh_from_db()
+        self.assertEqual(self.pesquisa.estado, Pesquisa.Estado.COLETA)
+
+    def test_abrir_sem_filas_e_recusado(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save()
+        cliente.post("/admin/avaliacoes/pesquisa/", {
+            "action": "acao_abrir", "_selected_action": [str(self.pesquisa.pk)],
+        }, follow=True)
+        self.pesquisa.refresh_from_db()
+        self.assertEqual(self.pesquisa.estado, Pesquisa.Estado.RASCUNHO)
+
+
+class TestesFluxo(BaseComPesquisa):
+    def test_envio_avanca_a_fila_e_registra_tempo(self):
+        self.montar()
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        participacao = self.participacoes[0]
+
+        primeira = participacao.atribuicoes.order_by("ordem").first()
+        cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+        resposta = cliente.post(
+            f"/p/{self.pesquisa.slug}/avaliar/",
+            {f"pergunta_{self.pergunta.id}": "4", "comentario": "ok"},
+        )
+        self.assertEqual(resposta.status_code, 302)
+
+        primeira.refresh_from_db()
+        self.assertIsNotNone(primeira.resposta.enviada_em)
+        self.assertEqual(primeira.resposta.valores.first().valor, 4)
+        feitas, _ = participacao.progresso()
+        self.assertEqual(feitas, 1)
+
+    def test_valor_fora_da_escala_e_recusado(self):
+        self.montar()
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+        resposta = cliente.post(
+            f"/p/{self.pesquisa.slug}/avaliar/", {f"pergunta_{self.pergunta.id}": "9"}
+        )
+        self.assertEqual(resposta.status_code, 200)  # reexibe com erro, não redireciona
+        self.assertEqual(Resposta.objects.filter(enviada_em__isnull=False).count(), 0)
+
+    def test_analise_com_quatro_populacoes(self):
+        """Mais de duas populações: Kruskal-Wallis global e todos os pares."""
+        from .analise import montar_analise
+
+        self.montar(n_populacoes=4, itens_por_populacao=40, n_avaliadores=3)
+        sortear(self.pesquisa)
+        # Notas crescentes por população, para haver ordenação clara a detectar.
+        notas = {"A": 5, "B": 4, "C": 2, "D": 1}
+        for participacao in self.participacoes:
+            for atribuicao in participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.NORMAL):
+                resposta = Resposta.objects.create(atribuicao=atribuicao)
+                RespostaPergunta.objects.create(
+                    resposta=resposta, pergunta=self.pergunta,
+                    valor=notas[atribuicao.item.populacao.codigo],
+                )
+                resposta.marcar_enviada()
+
+        dados = montar_analise(self.pesquisa)
+        bloco = dados["perguntas"][0]
+        self.assertEqual(len(bloco["por_populacao"]), 4)
+        # Com 4 populações são 6 comparações par a par.
+        self.assertEqual(len(bloco["comparacao"]["pares"]), 6)
+        self.assertLess(bloco["comparacao"]["global"]["p"], 0.05)
+        self.assertEqual(bloco["comparacao"]["global"]["gl"], 3)
+        # A fila continua balanceada com 4 populações.
+        for participacao in self.participacoes:
+            contagem = {}
+            for a in participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.NORMAL):
+                contagem[a.item.populacao.codigo] = contagem.get(a.item.populacao.codigo, 0) + 1
+            self.assertEqual(len(contagem), 4, contagem)
+            self.assertLessEqual(max(contagem.values()) - min(contagem.values()), 1, contagem)
+
+    def test_analise_roda_com_dados_reais(self):
+        from .analise import montar_analise
+
+        self.montar()
+        sortear(self.pesquisa)
+        # Uma população recebe notas altas e a outra, baixas: a análise
+        # precisa achar a diferença e reportá-la como grande.
+        for participacao in self.participacoes:
+            for atribuicao in participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.NORMAL):
+                nota = 5 if atribuicao.item.populacao.codigo == "A" else 1
+                resposta = Resposta.objects.create(atribuicao=atribuicao)
+                RespostaPergunta.objects.create(resposta=resposta, pergunta=self.pergunta, valor=nota)
+                resposta.marcar_enviada()
+
+        dados = montar_analise(self.pesquisa)
+        bloco = dados["perguntas"][0]
+        self.assertEqual(bloco["por_populacao"][0]["descritivas"]["mediana"], 5.0)
+        self.assertEqual(bloco["por_populacao"][1]["descritivas"]["mediana"], 1.0)
+        par = bloco["comparacao"]["pares"][0]
+        self.assertEqual(par["magnitude"], "grande")
+        self.assertLess(par["p_ajustado"], 0.05)
+        self.assertGreater(bloco["alpha"], 0.9)  # avaliadores concordam entre si

@@ -1,0 +1,9 @@
+{% extends "admin/avaliacoes/base_gestao.html" %}
+{% block corpo %}
+<p>Cria pesquisa, perguntas, rótulos e populações de uma vez. Os códigos das populações
+são sorteados e não exibidos, para preservar o cegamento de quem analisa.</p>
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  <p><input type="submit" value="Criar pesquisa" class="default"></p>
+</form>
+{% endblock %}

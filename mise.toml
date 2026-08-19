@@ -1,0 +1,27 @@
+[tools]
+python = "3.13"
+uv = "latest"
+
+[tasks.instalar]
+description = "Instala as dependências localmente (fora do Docker)"
+run = "uv sync"
+
+[tasks.subir]
+description = "Sobe a plataforma em Docker (http://localhost:8001)"
+run = "docker compose up --build -d && docker compose logs -f web"
+
+[tasks.parar]
+description = "Derruba os contêineres"
+run = "docker compose down"
+
+[tasks.migrar]
+description = "Aplica migrações no contêiner"
+run = "docker compose exec web python manage.py migrate"
+
+[tasks.shell]
+description = "Shell Django no contêiner"
+run = "docker compose exec web python manage.py shell"
+
+[tasks.testes]
+description = "Roda os testes (sem Docker, em SQLite)"
+run = "uv run python manage.py test avaliacoes -v 2"

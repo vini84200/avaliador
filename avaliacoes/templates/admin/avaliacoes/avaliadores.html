@@ -1,0 +1,28 @@
+{% extends "admin/avaliacoes/base_gestao.html" %}
+{% block corpo %}
+{% if senhas %}
+<div style="background:#ffc;border:1px solid #dd6;padding:1rem;margin-bottom:1rem">
+  <strong>Senhas geradas — anote agora, não serão exibidas de novo:</strong>
+  <table style="margin-top:.5rem">
+    {% for nome, senha in senhas %}<tr><td><code>{{ nome }}</code></td>
+      <td><code>{{ senha }}</code></td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<h2>Incluir avaliadores</h2>
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  <p><input type="submit" value="Incluir" class="default"></p>
+</form>
+
+<h2>Já incluídos</h2>
+<table>
+  <tr><th>Avaliador</th><th>Especialista</th><th>Ativa</th><th>Excluída</th><th>Progresso</th></tr>
+  {% for p in participacoes %}
+  <tr><td>{{ p.avaliador }}</td><td>{{ p.e_especialista|yesno:"sim,não" }}</td>
+      <td>{{ p.ativa|yesno:"sim,não" }}</td><td>{{ p.excluida|yesno:"sim,não" }}</td>
+      <td>{{ p.progresso.0 }}/{{ p.progresso.1 }}</td></tr>
+  {% empty %}<tr><td colspan="5">Nenhum.</td></tr>{% endfor %}
+</table>
+{% endblock %}

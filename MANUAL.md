@@ -1,0 +1,536 @@
+# Manual da plataforma de validação por especialistas
+
+Plataforma para submeter saídas de sistemas ao julgamento humano em desenho
+duplo-cego, com controles de viés embutidos e análise estatística apropriada a
+dados ordinais.
+
+O núcleo é **agnóstico ao domínio**: o conteúdo de cada item é um JSON livre e a
+pesquisa declara como exibi-lo. Foi construída para avaliar extração de
+instâncias de ontologia, mas serve a qualquer comparação entre saídas de
+sistemas — respostas de modelos de linguagem, resultados de busca, traduções,
+sumarizações, recomendações.
+
+---
+
+## 1. Conceitos
+
+| Conceito | O que é |
+|---|---|
+| **Pesquisa** | Um estudo comparativo. Define o roteiro, a exibição e os parâmetros de sorteio. |
+| **População** | Um dos conjuntos comparados (um sistema, um modelo, uma configuração). Recebe um código opaco — A, B, C — sorteado e não exibido. |
+| **Item** | A unidade que o avaliador julga. Conteúdo em JSON livre. |
+| **Pergunta** | Um campo do roteiro: escala ordinal, binária, escolha única, número ou texto. |
+| **Rótulo** | Um problema catalogado, marcável por múltipla escolha, com gravidade. |
+| **Participação** | Vínculo de um avaliador com uma pesquisa. |
+| **Atribuição** | Um item na fila de um avaliador, numa posição sorteada. |
+| **Resposta** | O julgamento de uma atribuição. |
+
+Três tipos de atribuição convivem na mesma fila, indistinguíveis para o avaliador:
+
+- **normal** — entra na análise;
+- **item-ouro** — tem gabarito conhecido; mede atenção e competência, não entra na análise das populações;
+- **reteste** — repetição de um item já mostrado ao mesmo avaliador, mais adiante na fila; mede consistência interna e também não entra na análise.
+
+---
+
+## 2. Instalação
+
+Requer Docker. A imagem usa **mise + uv**.
+
+```bash
+cd avaliador
+mise run subir            # docker compose up --build -d
+```
+
+Disponível em `http://localhost:8001`. A conta de coordenação é criada na
+primeira subida a partir das variáveis do `compose.yaml`.
+
+```bash
+mise run parar            # derruba
+mise run migrar           # aplica migrações
+mise run testes           # roda a suíte (SQLite, sem Docker)
+```
+
+### Antes de qualquer uso real
+
+```bash
+docker compose exec web python manage.py changepassword coordenacao
+```
+
+E defina em um `.env` fora do controle de versão:
+
+```
+DJANGO_SECRET_KEY=<chave longa e aleatória>
+DJANGO_SUPERUSER_PASSWORD=<senha forte>
+DJANGO_ALLOWED_HOSTS=seu.dominio
+DJANGO_CSRF_ORIGINS=https://seu.dominio
+```
+
+Para dados de entrada, monte o diretório como somente-leitura no `compose.yaml`
+— a plataforma importa, nunca altera a fonte.
+
+---
+
+## 3. Papéis de acesso
+
+| Papel | Como criar | Pode |
+|---|---|---|
+| **Coordenação** (superusuário) | `createsuperuser` ou variáveis do compose | tudo, inclusive gerir contas |
+| **Pesquisador** | `criar_pesquisador <nome>` | conduzir estudos pela interface: criar pesquisas, importar itens, incluir avaliadores, sortear filas, abrir/encerrar coleta e ler a análise |
+| **Avaliador** | pela interface, em *Avaliadores* | apenas responder sua própria fila |
+
+```bash
+docker compose exec web python manage.py criar_pesquisador maria.pesquisadora
+```
+
+O pesquisador **não é superusuário** e não pode editar respostas — resultado de
+avaliação não deve ser alterável por quem conduz o estudo.
+
+---
+
+## 4. Criando uma pesquisa
+
+Há dois caminhos, equivalentes: a **interface** (recomendado) e a linha de comando.
+
+### Pela interface
+
+Em `/admin/avaliacoes/pesquisa/`:
+
+- **Adicionar pesquisa** — formulário com seções para exibição, sorteio, cegamento e
+  encadeamento; e blocos para adicionar populações, perguntas, rótulos e avaliadores
+  na mesma tela.
+- **Nova por definição JSON** (`/admin/avaliacoes/pesquisa/nova-por-definicao/`) —
+  cola-se o JSON descrito abaixo e a pesquisa nasce pronta. Útil para replicar um
+  desenho já validado.
+
+Depois, na listagem de pesquisas, as ações em lote:
+
+| Ação | O que faz |
+|---|---|
+| **Sortear filas** | Monta as filas. Não altera quem já tem fila |
+| **Abrir coleta** | Recusa se não houver filas; avisa se não houver itens-ouro |
+| **Encerrar coleta** | Fecha para novas respostas |
+
+E os botões por pesquisa: **Avaliadores** (incluir contas, com senhas exibidas uma
+única vez) e **Análise**.
+
+Para importar itens: em `/admin/avaliacoes/populacao/`, botão **Importar itens** na
+população desejada — upload de JSON ou CSV com os mesmos campos da linha de comando.
+
+### Pela linha de comando
+
+Toda a definição vive num JSON. Nada precisa ser programado.
+
+```json
+{
+  "nome": "Qualidade de respostas com fonte",
+  "descricao": "Comparação cega entre dois sistemas de resposta.",
+  "instrucoes": "Leia a resposta e julgue segundo os critérios abaixo. As respostas vêm de sistemas diferentes, em ordem sorteada, e você não saberá qual é qual.",
+
+  "campos_exibicao": [
+    {"chave": "pergunta", "rotulo": "Pergunta do usuário", "tipo": "destaque"},
+    {"chave": "resposta", "rotulo": "Resposta gerada", "tipo": "citacao"},
+    {"chave": "fonte", "rotulo": "Fonte citada", "tipo": "texto"}
+  ],
+
+  "itens_por_avaliador": 60,
+  "fracao_sobreposicao": 0.2,
+  "fracao_reteste": 0.1,
+  "itens_ouro_por_avaliador": 5,
+  "semente": 20260819,
+
+  "perguntas": [
+    {"codigo": "correcao", "texto": "A resposta está correta?", "tipo": "escala",
+     "opcoes": {"minimo": 1, "maximo": 5,
+                "ancoras": {"1": "errada", "3": "parcial", "5": "correta"}},
+     "ajuda": "Considere apenas a fonte citada, não seu conhecimento prévio."},
+    {"codigo": "fundamentada", "texto": "A resposta é sustentada pela fonte?",
+     "tipo": "binaria"}
+  ],
+
+  "rotulos": [
+    {"codigo": "alucinacao", "nome": "Informação inventada", "gravidade": 3,
+     "descricao": "Afirma algo que a fonte não sustenta."},
+    {"codigo": "incompleta", "nome": "Resposta incompleta", "gravidade": 2}
+  ],
+
+  "populacoes": [
+    {"nome": "sistema-atual", "tamanho_total": 5000},
+    {"nome": "sistema-novo", "tamanho_total": 4200}
+  ]
+}
+```
+
+```bash
+docker compose exec web python manage.py criar_pesquisa /dados/config.json
+```
+
+O mesmo JSON é aceito em *Nova por definição JSON* na interface — os dois caminhos
+usam a mesma camada de regras (`servicos.py`), então não podem divergir.
+
+### Tipos de campo de exibição
+
+| Tipo | Uso |
+|---|---|
+| `destaque` | Texto grande, para o objeto principal |
+| `texto` | Texto normal |
+| `citacao` | Bloco citado, com fundo próprio — aceita `<mark>` para destacar trechos |
+| `lista` | Lista a partir de um array |
+| `codigo` / `json` | Monoespaçado, com rolagem |
+| `html` | HTML renderizado — use apenas com conteúdo que você mesmo gerou |
+
+Chaves aninhadas funcionam com ponto: `"chave": "metadados.autor"`. Campos
+ausentes são **omitidos em silêncio**: mostrar "None" entregaria que aquela
+população não tem o campo.
+
+### Tipos de pergunta
+
+| Tipo | `opcoes` | Análise cabível |
+|---|---|---|
+| `escala` | `{"minimo":1,"maximo":5,"ancoras":{...}}` | ordinal — mediana, IC, Mann-Whitney, δ de Cliff, α |
+| `binaria` | — | proporção, α nominal |
+| `categorica` | `{"escolhas":[["cod","Rótulo"]]}` | distribuição, α nominal |
+| `numero` | — | descritivas |
+| `texto` | — | leitura qualitativa |
+
+O **desfecho primário deve ser uma escala ordinal**: é o único tipo que a
+plataforma compara com teste e tamanho de efeito.
+
+---
+
+## 5. Importando itens
+
+Cada registro do arquivo vira o `dados` de um item. Aceita JSON (lista de
+objetos, ou `{"itens": [...]}`) e CSV com cabeçalho.
+
+```bash
+docker compose exec web python manage.py importar_itens minha-pesquisa \
+  --populacao "sistema-atual" \
+  --arquivo /dados/saidas_atual.json \
+  --chave-externa id \
+  --chave-equivalencia pergunta_normalizada \
+  --amostra 150
+```
+
+| Opção | Para que serve |
+|---|---|
+| `--chave-externa` | Campo que identifica o registro na fonte, para rastrear de volta |
+| `--chave-equivalencia` | **Importante.** Campo que identifica o *mesmo objeto do mundo* em populações diferentes. O sorteio nunca entrega dois equivalentes ao mesmo avaliador — julgar a versão B logo após a A ancoraria a segunda nota na primeira |
+| `--campo-gabarito` | Campo com as respostas esperadas; marca o item como item-ouro |
+| `--campo-explicacao` | Justificativa do gabarito, exibida em sessões de treino |
+| `--amostra` | Sorteia N registros com a semente da pesquisa (0 = tudo) |
+
+O comando grava o **universo** (total do arquivo) em `tamanho_total`, não o
+tamanho da amostra — é dele que sai o rendimento estimado.
+
+### Itens-ouro
+
+Um registro com gabarito:
+
+```json
+{
+  "id": "q42",
+  "pergunta": "Qual a capital?",
+  "resposta": "A capital é Brasília.",
+  "gabarito": {"correcao": {"minimo": 4, "maximo": 5}, "fundamentada": true},
+  "porque": "Resposta correta e diretamente sustentada pela fonte citada."
+}
+```
+
+```bash
+--campo-gabarito gabarito --campo-explicacao porque
+```
+
+Gabarito de escala aceita **faixa** (`{"minimo":4,"maximo":5}`) ou valor exato.
+Prefira faixa: punir quem escolhe 4 em vez de 5 mede obediência, não competência.
+
+---
+
+## 6. Avaliadores
+
+```bash
+docker compose exec web python manage.py criar_avaliadores minha-pesquisa \
+  ana bruno carla diego
+```
+
+Senhas aleatórias são impressas **uma única vez**. Para painel não especialista,
+acrescente `--nao-especialista` — a marcação precisa ser feita antes da coleta, e
+nunca revista depois.
+
+---
+
+## 7. Calibração (opcional, recomendada)
+
+Sessão de treino onde o avaliador vê o gabarito e a justificativa após cada
+resposta. É a única tela da plataforma que faz isso.
+
+```bash
+docker compose exec web python manage.py criar_pesquisa /dados/treino.json
+# no JSON: "modo_treino": true, "cega_dupla": false
+docker compose exec web python manage.py importar_itens meu-treino \
+  --populacao "exemplos" --arquivo /dados/treino_itens.json \
+  --campo-gabarito gabarito --campo-explicacao porque
+```
+
+Vincule pelo admin (campo **treino** da pesquisa principal) ou por shell. A
+partir daí o estudo principal fica bloqueado até o treino ser concluído.
+
+**Use itens de fora do estudo.** Treinar com itens da própria amostra
+contamina os dados com julgamentos feitos antes da calibração.
+
+---
+
+## 8. Sorteio das filas
+
+```bash
+docker compose exec web python manage.py sortear_filas minha-pesquisa
+```
+
+Garantias verificadas por teste automatizado:
+
+1. **Balanceamento** — diferença máxima de 1 item entre populações, por avaliador
+2. **Ordem sorteada e registrada** — permite testar fadiga depois
+3. **Sobreposição** — parte dos itens vai a todos, viabilizando concordância
+4. **Reteste** — repetições distantes na fila, para consistência interna
+5. **Itens-ouro** — espalhados por toda a extensão, não agrupados no início
+6. **Sem equivalentes** — nenhum avaliador recebe duas versões do mesmo objeto
+
+O sorteio é reprodutível pela semente. `--substituir` refaz filas **apenas de
+quem ainda não respondeu nada**; nunca descarta trabalho feito.
+
+Depois, mude o estado para **coleta** no admin.
+
+---
+
+## 9. Acompanhamento
+
+Durante a coleta, olhe **apenas**: progresso, acerto em itens-ouro e tempo por
+item. Não olhe diferenças entre populações — a leitura precoce de resultados
+parciais é uma das formas mais comuns de contaminar a interpretação.
+
+Se um avaliador estiver abaixo do limiar de itens-ouro, é preferível
+interrompê-lo e recalibrar a descartá-lo depois.
+
+---
+
+## 10. Análise
+
+`/p/<slug>/analise/`, acessível a contas *staff*.
+
+**Descritivas** — mediana, IQR e IC de 95% por bootstrap. A média aparece como
+referência secundária: escalas Likert não são intervalares.
+
+**Comparação** — Kruskal-Wallis global e Mann-Whitney par a par com correção de
+Holm. Leia **apenas o p ajustado**: são várias comparações sobre os mesmos dados.
+
+**Tamanho de efeito** — δ de Cliff com IC. Quando o teste não é significante, o
+intervalo é a informação útil: `[-0,05; 0,08]` sustenta equivalência prática;
+`[-0,45; 0,10]` significa apenas que faltou poder.
+
+**Rendimento estimado** — precisão × tamanho da população, com IC propagado. É o
+número comparável quando as populações têm tamanhos diferentes: 60% sobre 3.000
+itens rende o dobro de 90% sobre 1.000. Fica **oculto na fase cega**, porque
+expõe o tamanho da população e assim identifica a execução.
+
+**α de Krippendorff** — concordância entre avaliadores. É pré-requisito de
+interpretação, não desfecho: abaixo de 0,667, as comparações não devem ser lidas
+como qualidade, e sim como sinal de que o instrumento precisa de revisão.
+
+### Verificações obrigatórias antes de concluir
+
+| Verificação | O que fazer se falhar |
+|---|---|
+| **Efeito de ordem** (ρ de Spearman) | Incluir posição como covariável e reportar as duas versões |
+| **Consistência entre avaliadores** | Sinais divergentes: o agregado **não** é efeito da população |
+| **Especialistas × não-especialistas** | Divergência: a conclusão vale a subamostra de especialistas |
+| **Análise sem exclusões** | Conclusões divergentes: **essa divergência é o resultado principal** |
+
+### Exclusão de avaliadores
+
+Marque `excluida` e o motivo no admin. Os critérios devem ser **numéricos e
+fixados antes da coleta** — por exemplo: acerto em ouro < 60%, tempo mediano
+< 10 s, menos de 80% da fila concluída. Excluir depois de ver os resultados
+seleciona quem concorda com o desfecho esperado.
+
+A análise sem exclusão alguma passa a ser exibida automaticamente ao lado.
+
+### Desbloqueio
+
+O botão exige **as conclusões da leitura cega por escrito**, em termos de A, B,
+C. Sem esse campo preenchido, o desbloqueio é recusado. Escrever as conclusões
+antes de saber quem é quem é o que impede a reinterpretação retrospectiva.
+
+A ação é irreversível e registra data.
+
+### Exportação
+
+`Exportar CSV` produz formato longo — uma linha por julgamento, com avaliador,
+posição na fila, tipo de atribuição, pergunta, valor e rótulos.
+
+É a porta para a **análise confirmatória**, que deve ser feita fora daqui: os
+testes da plataforma tratam observações como independentes, e elas não são (cada
+avaliador julga dezenas de itens). O modelo apropriado é ordinal misto, com
+interceptos aleatórios para avaliador e item — em R, `ordinal::clmm`:
+
+```r
+library(ordinal)
+d <- read.csv("respostas.csv")
+d <- subset(d, pergunta == "correcao" & tipo_atribuicao == "normal" & item_ouro == 0)
+m <- clmm(ordered(valor) ~ populacao_codigo + (1|avaliador) + (1|item), data = d)
+summary(m)
+```
+
+Durante a fase cega o CSV omite os nomes reais das populações.
+
+---
+
+## 11. Metodologia recomendada
+
+### Dimensionamento
+
+Com ~100 julgamentos por população e α = 0,05 bilateral:
+
+| Efeito (δ de Cliff) | Poder aproximado |
+|---|---|
+| grande (0,50) | > 0,99 |
+| médio (0,35) | ~0,97 |
+| pequeno (0,20) | ~0,75 |
+| desprezível (0,10) | ~0,28 |
+
+Adequado para detectar efeitos pequenos ou maiores. **Um resultado não
+significante não é evidência de equivalência** — reporte o IC do δ.
+
+### Número de populações
+
+| Populações | Comparações | Efeito |
+|---|---|---|
+| 2 | 1 | referência |
+| 3 | 3 | perda moderada |
+| 4 | 6 | perda substancial |
+| 5 | 10 | provavelmente inconclusivo |
+
+Com 6 pares, um p bruto de 0,01 vira 0,06 após Holm. **Limite a três.** Com
+muitas configurações candidatas, eleja uma referência e compare as demais só
+contra ela.
+
+### Escrevendo o roteiro
+
+- **Âncoras explícitas em cada ponto** relevante da escala. O ponto do meio é o
+  que mais varia entre avaliadores — defina-o no texto de ajuda.
+- **Uma pergunta, um construto.** "A resposta está correta e completa?" produz
+  dados ininterpretáveis.
+- **Separe existência de adequação.** No estudo original, "a menção existe no
+  texto?" e "a classe está certa?" precisaram ser perguntas distintas: um nome de
+  autor existe no texto e não pertence ao domínio.
+- **Considere uma pergunta de utilidade**, não só de correção. Um acerto trivial
+  ajuda pouco; um erro plausível custa mais caro ao revisor que um erro óbvio.
+
+### Itens-ouro
+
+- 8 a 12 por estudo, dos quais 5 vão a cada fila
+- **Inequívocos** — dois especialistas concordariam sem discussão. Um item-ouro ambíguo mede desacordo legítimo e pune o avaliador cuidadoso
+- Metade claramente boa, metade claramente ruim. Só com itens ruins, o gabarito recompensa quem responde sempre negativo
+- Indistinguíveis dos demais em formato e origem
+
+### Carga
+
+40–60 segundos por item é uma estimativa realista para julgamento com leitura de
+contexto. Sessenta itens dão 40 a 60 minutos. **Divida em duas sessões de 30**:
+a plataforma mede tempo por item e torna a fadiga visível depois, mas prevenir é
+melhor que constatar.
+
+### O que o desenho não responde
+
+Sem uma referência dourada, as conclusões são **comparativas entre populações**
+ou **descritivas da população** — nunca "o sistema acerta X%" em sentido
+absoluto, e sim "especialistas julgam adequados X% dos itens amostrados desta
+população".
+
+### Cegamento tem limite
+
+Um avaliador atento pode inferir a origem por estilo — um sistema gera respostas
+visivelmente mais longas, por exemplo. **Meça, não presuma ausente**: ao final,
+pergunte a cada avaliador se percebeu agrupamentos e quais, e reporte a taxa de
+acerto dessa percepção junto dos resultados.
+
+---
+
+## 12. Ordem de operações
+
+```
+1. criar_pesquisa            definição do estudo
+2. importar_itens            uma vez por população
+3. curar itens-ouro          no admin — nenhum estudo abre sem eles
+4. criar_avaliadores         contas e participações
+5. calibração                treino com itens de fora do estudo
+6. sortear_filas             registre a semente no caderno do experimento
+7. estado → coleta           abre para os avaliadores
+8. acompanhar                progresso, ouro e tempo — nada de resultados
+9. encerrar                  estado → encerrada
+10. aplicar exclusões        critérios fixados antes, ainda cego
+11. analisar cego            e registrar as conclusões por escrito
+12. desbloquear              revela as populações, irreversível
+13. exportar CSV             análise confirmatória fora da plataforma
+```
+
+### Arquivar junto dos resultados
+
+Versão do protocolo vigente no início da coleta; semente; identificadores das
+fontes de cada população; filas sorteadas; CSV completo; data e responsável pelo
+desbloqueio; conclusões escritas na fase cega.
+
+Alterações no protocolo depois de iniciada a coleta são admissíveis se
+documentadas com data e justificativa — e o relatório final deve apresentar a
+análise segundo o protocolo original **e** segundo o alterado.
+
+---
+
+## 13. Referência de comandos
+
+| Comando | Função |
+|---|---|
+| `criar_pesquisa <config.json>` | Cria pesquisa, roteiro e populações |
+| `importar_itens <slug> --populacao N --arquivo F` | Carrega itens (JSON/CSV) |
+| `criar_avaliadores <slug> nome...` | Cria contas e participações |
+| `criar_pesquisador <nome>...` | Cria conta com acesso à gestão |
+| `sortear_filas <slug> [--substituir]` | Monta as filas |
+| `analisar_pesquisa <slug>` | Análise no terminal |
+| `importar_extracao` | Integração de ontologia (aplicação opcional) |
+| `criar_treino <slug> --execucao ...` | Idem, para calibração |
+
+## 14. Estrutura do código
+
+A plataforma é dividida em um **núcleo genérico** e **integrações opcionais de
+domínio**. O núcleo não conhece nenhum domínio: nenhum de seus módulos importa
+código externo nem menciona o problema específico que originou o projeto.
+
+```
+avaliacoes/              núcleo — genérico, obrigatório
+integracao_ontologia/    integração opcional (INTEGRACAO_ONTOLOGIA=0 desliga)
+```
+
+Rodar com `INTEGRACAO_ONTOLOGIA=0` remove os comandos de domínio e deixa a
+plataforma inteiramente funcional — os 39 testes passam sem a integração.
+
+### Escrevendo uma integração para outro domínio
+
+Crie uma aplicação Django com um comando de importação. Ele precisa apenas
+montar um dicionário JSON por item e chamar
+`avaliacoes.servicos.importar_registros` — ou gerar um arquivo e usar o comando
+genérico `importar_itens`. **Nada no núcleo precisa mudar.**
+
+| Arquivo | Responsabilidade |
+|---|---|
+| `models.py` | Estrutura de dados e controles de viés |
+| `amostragem.py` | Sorteio das filas |
+| `estatistica.py` | Testes, tamanhos de efeito, concordância |
+| `analise.py` | Montagem do relatório analítico |
+| `views.py` | Telas do avaliador e da análise |
+| `admin.py` | Área de gestão do pesquisador |
+| `servicos.py` | Regras de criação e importação, compartilhadas por CLI e interface |
+| `forms.py` | Formulários da gestão |
+| `exportacao.py` | CSV em formato longo |
+| `tests.py` | Garantias do desenho, verificadas |
+
+Para adaptar a outro domínio, escreva um comando de importação que gere o JSON
+de cada item — nada mais precisa mudar.

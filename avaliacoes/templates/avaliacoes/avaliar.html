@@ -1,0 +1,120 @@
+{% extends "avaliacoes/base.html" %}
+{% block titulo %}Avaliar{% endblock %}
+
+{% block estilo %}
+.item{border-left:3px solid var(--acento);padding-left:1.1rem;margin:0 0 1.5rem}
+.campo{margin:0 0 1.15rem}
+.campo .rot{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--tinta2);margin-bottom:.2rem}
+.campo .val{font-size:1.02rem}
+.campo .val.destaque{font-size:1.2rem;font-weight:600}
+blockquote{margin:0;padding:.7rem 1rem;background:var(--acento-fraco);border-radius:7px;
+ font-family:Georgia,"Times New Roman",serif;line-height:1.65}
+blockquote mark{background:transparent;color:var(--acento);font-weight:700;
+ box-shadow:inset 0 -.55em 0 var(--acento-fraco);filter:brightness(.85)}
+pre{background:var(--fundo);border:1px solid var(--borda);border-radius:7px;padding:.7rem;
+ overflow-x:auto;font-size:.85rem}
+fieldset{border:1px solid var(--borda);border-radius:8px;padding:1rem 1.1rem;margin:0 0 1.1rem}
+legend{font-weight:600;padding:0 .4rem}
+.ajuda{font-size:.85rem;color:var(--tinta2);margin:.15rem 0 .7rem}
+.escala{display:flex;gap:.4rem;flex-wrap:wrap}
+.escala label{flex:1 1 5.5rem;min-width:5.5rem;text-align:center;border:1px solid var(--borda);
+ border-radius:7px;padding:.55rem .3rem;cursor:pointer;background:var(--carta);font-size:.85rem}
+.escala input{position:absolute;opacity:0;width:0;height:0}
+.escala label:has(input:checked){border-color:var(--acento);background:var(--acento-fraco);
+ color:var(--acento);font-weight:600}
+.escala label:hover{border-color:var(--acento)}
+.escala .num{display:block;font-size:1.1rem;font-weight:700}
+.rotulos label{display:block;padding:.4rem 0;font-size:.94rem}
+.rotulos .desc{font-size:.82rem;color:var(--tinta2);margin-left:1.6rem}
+textarea,input[type=text],input[type=number]{width:100%;padding:.55rem;border:1px solid var(--borda);
+ border-radius:7px;background:var(--carta);color:var(--tinta);font:inherit}
+.rodape{position:sticky;bottom:0;background:var(--fundo);padding:1rem 0;border-top:1px solid var(--borda)}
+{% endblock %}
+
+{% block conteudo %}
+<div style="display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap">
+  <h1 style="margin:0">{{ pesquisa.nome }}</h1>
+  <span class="sub" style="margin:0">item {{ feitas|add:1 }} de {{ total }}</span>
+</div>
+<div class="barra" style="margin-bottom:1.75rem"><span style="width:{{ percentual }}%"></span></div>
+
+{# Nada aqui identifica a população de origem: é o que sustenta o cegamento. #}
+<div class="carta item">
+  {% for campo in campos %}
+  <div class="campo">
+    <div class="rot">{{ campo.rotulo }}</div>
+    {% if campo.tipo == "citacao" %}
+      <blockquote>{{ campo.valor|safe }}</blockquote>
+    {% elif campo.tipo == "lista" %}
+      <ul class="val">{% for v in campo.valor %}<li>{{ v }}</li>{% endfor %}</ul>
+    {% elif campo.tipo == "codigo" or campo.tipo == "json" %}
+      <pre>{{ campo.valor }}</pre>
+    {% elif campo.tipo == "html" %}
+      <div class="val">{{ campo.valor|safe }}</div>
+    {% elif campo.tipo == "destaque" %}
+      <div class="val destaque">{{ campo.valor }}</div>
+    {% else %}
+      <div class="val">{{ campo.valor }}</div>
+    {% endif %}
+    {% if campo.ajuda %}<div class="ajuda">{{ campo.ajuda }}</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<form method="post">{% csrf_token %}
+  {% for pergunta in perguntas %}
+  <fieldset>
+    <legend>{{ pergunta.texto }}{% if not pergunta.obrigatoria %} <span style="font-weight:400;color:var(--tinta2)">(opcional)</span>{% endif %}</legend>
+    {% if pergunta.ajuda %}<div class="ajuda">{{ pergunta.ajuda }}</div>{% endif %}
+
+    {% if pergunta.tipo == "escala" %}
+      <div class="escala">
+        {% for valor, ancora in pergunta.valores_escala %}
+        <label><input type="radio" name="pergunta_{{ pergunta.id }}" value="{{ valor }}"
+                      {% if pergunta.obrigatoria %}required{% endif %}>
+          <span class="num">{{ valor }}</span>{{ ancora }}</label>
+        {% endfor %}
+      </div>
+    {% elif pergunta.tipo == "binaria" %}
+      <div class="escala">
+        <label><input type="radio" name="pergunta_{{ pergunta.id }}" value="sim" {% if pergunta.obrigatoria %}required{% endif %}><span class="num">Sim</span></label>
+        <label><input type="radio" name="pergunta_{{ pergunta.id }}" value="nao"><span class="num">Não</span></label>
+      </div>
+    {% elif pergunta.tipo == "categorica" %}
+      <div class="escala">
+        {% for cod, rotulo in pergunta.escolhas %}
+        <label><input type="radio" name="pergunta_{{ pergunta.id }}" value="{{ cod }}"
+                      {% if pergunta.obrigatoria %}required{% endif %}>{{ rotulo }}</label>
+        {% endfor %}
+      </div>
+    {% elif pergunta.tipo == "numero" %}
+      <input type="number" step="any" name="pergunta_{{ pergunta.id }}" {% if pergunta.obrigatoria %}required{% endif %}>
+    {% else %}
+      <textarea name="pergunta_{{ pergunta.id }}" rows="3" {% if pergunta.obrigatoria %}required{% endif %}></textarea>
+    {% endif %}
+  </fieldset>
+  {% endfor %}
+
+  {% if rotulos %}
+  <fieldset class="rotulos">
+    <legend>Problemas identificados</legend>
+    <div class="ajuda">Marque todos que se aplicam. Deixe em branco se não houver problema.</div>
+    {% for rotulo in rotulos %}
+      <label><input type="checkbox" name="rotulos" value="{{ rotulo.id }}"> {{ rotulo.nome }}</label>
+      {% if rotulo.descricao %}<div class="desc">{{ rotulo.descricao }}</div>{% endif %}
+    {% endfor %}
+  </fieldset>
+  {% endif %}
+
+  <fieldset>
+    <legend>Observação (opcional)</legend>
+    <div class="ajuda">Qualquer coisa que as perguntas acima não capturam.</div>
+    <textarea name="comentario" rows="3"></textarea>
+  </fieldset>
+
+  <div class="rodape">
+    <button class="botao" type="submit">Enviar e continuar</button>
+    <span class="sub" style="margin-left:.75rem">Não é possível voltar depois de enviar.</span>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,21 @@
+# Ambiente
+.venv/
+__pycache__/
+*.py[cod]
+
+# Banco local de desenvolvimento — dados de pesquisa não vão para o repositório
+dados.sqlite3
+*.sqlite3
+
+# Estáticos coletados (gerados no build)
+staticfiles/
+
+# Segredos e configuração de ambiente
+.env
+*.env
+!exemplo.env
+
+# Uploads e exportações
+media/
+*.csv
+!exemplo*.csv

@@ -1,0 +1,37 @@
+{% extends "avaliacoes/base.html" %}
+{% block titulo %}Painel{% endblock %}
+{% block conteudo %}
+<h1>Suas pesquisas</h1>
+<p class="sub">Cada pesquisa tem uma fila própria de itens, sorteada para você.</p>
+
+{% for linha in linhas %}
+<div class="carta">
+  <strong>{{ linha.participacao.pesquisa.nome }}</strong>
+  <p class="sub" style="margin:.3rem 0 .6rem">{{ linha.participacao.pesquisa.descricao }}</p>
+  <div>{{ linha.feitas }} de {{ linha.total }} itens avaliados</div>
+  <div class="barra"><span style="width:{{ linha.percentual }}%"></span></div>
+  <p style="margin:1rem 0 0">
+    {% if linha.feitas < linha.total %}
+      <a class="botao" href="{% url 'avaliar' linha.participacao.pesquisa.slug %}">
+        {% if linha.feitas %}Continuar{% else %}Começar{% endif %}</a>
+      <a class="botao secundario" href="{% url 'instrucoes' linha.participacao.pesquisa.slug %}">Instruções</a>
+    {% else %}
+      <em>Concluída — obrigado.</em>
+    {% endif %}
+  </p>
+</div>
+{% empty %}
+<div class="carta">Você ainda não foi incluído em nenhuma pesquisa.</div>
+{% endfor %}
+
+{% if pode_analisar %}
+<h2>Análise (coordenação)</h2>
+{% for p in pesquisas %}
+<div class="carta">
+  <strong>{{ p.nome }}</strong> — {{ p.get_estado_display }}
+  {% if p.cega %}<span class="aviso" style="display:inline-block;margin:0 0 0 .5rem;padding:.15rem .5rem">cega</span>{% endif %}
+  <p style="margin:.75rem 0 0"><a href="{% url 'analise' p.slug %}">Ver análise</a></p>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}

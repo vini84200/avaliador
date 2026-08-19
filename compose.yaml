@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-avaliador}
+      POSTGRES_USER: ${POSTGRES_USER:-avaliador}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-avaliador}
+    volumes:
+      - dados_postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-avaliador}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    build: .
+    command: gunicorn plataforma.wsgi:application --bind 0.0.0.0:8000 --workers 3 --timeout 120
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-avaliador}
+      POSTGRES_USER: ${POSTGRES_USER:-avaliador}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-avaliador}
+      POSTGRES_HOST: db
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-troque-esta-chave-em-producao}
+      DJANGO_DEBUG: ${DJANGO_DEBUG:-0}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,0.0.0.0}
+      DJANGO_CSRF_ORIGINS: ${DJANGO_CSRF_ORIGINS:-http://localhost:8001}
+      DJANGO_SUPERUSER_USERNAME: ${DJANGO_SUPERUSER_USERNAME:-coordenacao}
+      DJANGO_SUPERUSER_PASSWORD: ${DJANGO_SUPERUSER_PASSWORD:-mudar-esta-senha}
+      INTEGRACAO_ONTOLOGIA: ${INTEGRACAO_ONTOLOGIA:-1}
+      TZ: America/Sao_Paulo
+    volumes:
+      # Dados de entrada, somente leitura: a plataforma importa, nunca altera a
+      # fonte. O caminho é configurável — a plataforma não presume nada sobre
+      # quem produziu os dados nem sobre onde eles moram.
+      - ${DIRETORIO_DADOS:-../results}:/dados:ro
+    ports:
+      - "8001:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dados_postgres:
