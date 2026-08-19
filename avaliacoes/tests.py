@@ -893,6 +893,135 @@ class TestesAssistente(TestCase):
         self.assertFalse(RascunhoPesquisa.objects.filter(nome="Vai falhar").exists())
 
 
+class TestesPainelDoAvaliador(BaseComPesquisa):
+    """A lista do avaliador precisa refletir o que ele pode fazer agora."""
+
+    def _abrir_painel(self):
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        return cliente.get("/").content.decode()
+
+    def test_rascunho_nao_aparece(self):
+        self.montar(n_avaliadores=1)
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save()
+        self.assertNotIn(self.pesquisa.nome, self._abrir_painel())
+
+    def test_encerrada_aparece_sem_botao_de_avaliar(self):
+        self.montar(n_avaliadores=1)
+        sortear(self.pesquisa)
+        self.pesquisa.estado = Pesquisa.Estado.ENCERRADA
+        self.pesquisa.save()
+        corpo = self._abrir_painel()
+        self.assertIn(self.pesquisa.nome, corpo)
+        self.assertIn("encerrada", corpo)
+        self.assertNotIn(f'href="/p/{self.pesquisa.slug}/avaliar/"', corpo)
+
+    def test_bloqueada_explica_e_linka_a_pesquisa_exigida(self):
+        self.montar(n_avaliadores=1)
+        anterior = Pesquisa.objects.create(
+            nome="Estudo anterior", slug="estudo-anterior",
+            estado=Pesquisa.Estado.COLETA, campos_exibicao=self.pesquisa.campos_exibicao,
+        )
+        Participacao.objects.create(pesquisa=anterior, avaliador=self.participacoes[0].avaliador)
+        self.pesquisa.requer = anterior
+        self.pesquisa.save()
+        sortear(self.pesquisa)
+
+        corpo = self._abrir_painel()
+        self.assertIn("aguardando", corpo)
+        self.assertIn("Estudo anterior", corpo)
+        self.assertIn(f'href="/p/{anterior.slug}/avaliar/"', corpo)
+        self.assertIn("contaminaria o segundo", corpo)
+
+    def test_calibracao_pendente_e_sinalizada_como_tal(self):
+        self.montar(n_avaliadores=1)
+        treino = Pesquisa.objects.create(
+            nome="Calibração do estudo", slug="calib-estudo", modo_treino=True,
+            estado=Pesquisa.Estado.COLETA, campos_exibicao=self.pesquisa.campos_exibicao,
+        )
+        Participacao.objects.create(pesquisa=treino, avaliador=self.participacoes[0].avaliador)
+        self.pesquisa.treino = treino
+        self.pesquisa.save()
+        sortear(self.pesquisa)
+
+        corpo = self._abrir_painel()
+        self.assertIn("conclua a calibração", corpo)
+        self.assertIn("calibração", corpo)
+        self.assertIn(f'href="/p/{treino.slug}/avaliar/"', corpo)
+
+    def test_disponivel_mostra_botao(self):
+        self.montar(n_avaliadores=1)
+        sortear(self.pesquisa)
+        corpo = self._abrir_painel()
+        self.assertIn(f'href="/p/{self.pesquisa.slug}/avaliar/"', corpo)
+        self.assertIn("Começar", corpo)
+
+
+class TestesTema(BaseComPesquisa):
+    """O tema do avaliador precisa acompanhar o do admin, e nenhuma tela pode
+    ter cor fixa fora dos blocos de tema — no admin escuro elas apareceriam
+    como cartões brancos."""
+
+    def test_avaliador_usa_a_mesma_chave_de_tema_do_admin(self):
+        self.montar(n_avaliadores=1)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        corpo = cliente.get("/").content.decode()
+
+        self.assertIn('localStorage.getItem("theme")', corpo)
+        self.assertIn('dataset.theme', corpo)
+        # Três estados, como no admin.
+        self.assertIn('html[data-theme="dark"]', corpo)
+        self.assertIn('html[data-theme="auto"]', corpo)
+        # O tema é aplicado antes do CSS, para não haver lampejo.
+        self.assertLess(corpo.find('localStorage.getItem("theme")'), corpo.find("<style>"))
+
+    def test_telas_do_avaliador_nao_tem_cor_fixa(self):
+        import re
+
+        self.montar(n_avaliadores=1)
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        for url in ["/", f"/p/{self.pesquisa.slug}/avaliar/"]:
+            corpo = cliente.get(url).content.decode()
+            # Depois do bloco de tokens, tudo deve ser var(--...).
+            resto = corpo[corpo.find("*{box-sizing"):]
+            self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,6}", resto), [], url)
+
+    def test_telas_de_gestao_nao_tem_cor_fixa(self):
+        import re
+
+        self.montar()
+        _, cliente = self._pesquisador_para_tema()
+        item = Item.objects.filter(populacao__pesquisa=self.pesquisa).first()
+        urls = [
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/painel/",
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/previa/",
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/itens-ouro/",
+            f"/admin/avaliacoes/item/{item.pk}/gabarito/",
+            "/admin/avaliacoes/pesquisa/assistente/",
+        ]
+        for url in urls:
+            corpo = cliente.get(url).content.decode()
+            for estilo in re.findall(r"<style>(.*?)</style>", corpo, re.S):
+                self.assertEqual(
+                    re.findall(r"#[0-9a-fA-F]{3,6}", estilo), [],
+                    f"{url} tem cor fixa — não acompanharia o tema escuro do admin")
+
+    def _pesquisador_para_tema(self):
+        from django.contrib.auth.models import Group
+
+        usuario = get_user_model().objects.create_user("pesq_tema", password="senha-de-teste-123")
+        usuario.is_staff = True
+        usuario.save()
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
+        cliente = Client()
+        cliente.login(username="pesq_tema", password="senha-de-teste-123")
+        return usuario, cliente
+
+
 class TestesFluxo(BaseComPesquisa):
     def test_envio_avanca_a_fila_e_registra_tempo(self):
         self.montar()

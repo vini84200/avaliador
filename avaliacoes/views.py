@@ -20,22 +20,47 @@ from .servicos import campos_para_exibir as _campos_para_exibir
 from .models import Participacao, Pergunta, Pesquisa, Resposta, RespostaPergunta, RespostaRotulo
 
 
+# Ordem de apresentação: o que dá para fazer agora vem primeiro, o que está
+# esperando outra coisa vem depois, e o que já acabou vai para o fim.
+ORDEM_SITUACAO = {"disponivel": 0, "bloqueada": 1, "concluida": 2, "encerrada": 3}
+
+
 @login_required
 def painel(request):
     participacoes = (
         Participacao.objects.filter(avaliador=request.user, ativa=True)
-        .select_related("pesquisa")
+        .select_related("pesquisa", "pesquisa__treino", "pesquisa__requer")
+        # Rascunho é pesquisa em montagem: aparecer para o avaliador só geraria
+        # a dúvida de por que ela não abre.
+        .exclude(pesquisa__estado=Pesquisa.Estado.RASCUNHO)
         .order_by("pesquisa__nome")
     )
+
     linhas = []
     for participacao in participacoes:
         feitas, total = participacao.progresso()
+        pendencia = participacao.treino_pendente() or participacao.pesquisa_pendente()
+
+        if participacao.concluida():
+            situacao = "concluida"
+        elif participacao.pesquisa.estado == Pesquisa.Estado.ENCERRADA:
+            situacao = "encerrada"
+        elif pendencia is not None:
+            situacao = "bloqueada"
+        else:
+            situacao = "disponivel"
+
         linhas.append({
             "participacao": participacao,
             "feitas": feitas,
             "total": total,
             "percentual": round(100 * feitas / total) if total else 0,
+            "situacao": situacao,
+            "pendencia": pendencia,
+            "e_calibracao": bool(participacao.pesquisa.modo_treino),
         })
+
+    linhas.sort(key=lambda l: (ORDEM_SITUACAO[l["situacao"]], l["participacao"].pesquisa.nome))
     return render(request, "avaliacoes/painel.html", {
         "linhas": linhas,
         "pode_analisar": request.user.is_staff,

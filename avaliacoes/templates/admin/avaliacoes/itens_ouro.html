@@ -2,20 +2,20 @@
 {% block corpo %}
 <style>
   .placar{display:flex;gap:1rem;flex-wrap:wrap;margin:0 0 1.2rem}
-  .placar div{border:1px solid #ddd;border-radius:6px;padding:.6rem .9rem;min-width:6rem}
+  .placar div{border:1px solid var(--hairline-color);border-radius:6px;padding:.6rem .9rem;min-width:6rem}
   .placar .n{font-size:1.5rem;font-weight:700}
-  .placar .r{font-size:.72rem;text-transform:uppercase;color:#666;letter-spacing:.04em}
-  .item{border:1px solid #ddd;border-radius:8px;padding:1rem;background:#fff;margin-bottom:1rem}
+  .placar .r{font-size:.72rem;text-transform:uppercase;color:var(--body-quiet-color);letter-spacing:.04em}
+  .item{border:1px solid var(--hairline-color);border-radius:8px;padding:1rem;background:var(--body-bg);margin-bottom:1rem}
   .campo{margin-bottom:.8rem}
-  .campo .rot{font-size:.72rem;text-transform:uppercase;color:#666}
+  .campo .rot{font-size:.72rem;text-transform:uppercase;color:var(--body-quiet-color)}
   .campo .val.destaque{font-size:1.2rem;font-weight:600}
-  blockquote{margin:0;padding:.6rem .9rem;background:#eef4f2;border-radius:6px}
-  .dica{color:#666;font-size:.9em}
-  .aviso{background:#fff6e5;border:1px solid #e0b184;border-radius:6px;padding:.6rem .9rem;margin-bottom:.6rem}
+  blockquote{margin:0;padding:.6rem .9rem;background:var(--selected-row);border-radius:6px}
+  .dica{color:var(--body-quiet-color);font-size:.9em}
+  .aviso{background:var(--message-warning-bg);border:1px solid var(--border-color);border-radius:6px;padding:.6rem .9rem;margin-bottom:.6rem}
   .tag{font-size:.72rem;padding:.1rem .45rem;border-radius:99px;font-weight:600}
-  .tag.bom{background:#e6f2ee;color:#1f6f5c}
-  .tag.ruim{background:#f8ece4;color:#8a4b2a}
-  .tag.misto,.tag.indefinido{background:#eee;color:#666}
+  .tag.bom{background:var(--selected-row);color:var(--primary)}
+  .tag.ruim{background:var(--message-warning-bg);color:var(--body-loud-color)}
+  .tag.misto,.tag.indefinido{background:var(--darkened-bg);color:var(--body-quiet-color)}
   .colunas{display:grid;grid-template-columns:1fr;gap:1.5rem}
   @media(min-width:1100px){.colunas{grid-template-columns:1.3fr 1fr}}
 </style>

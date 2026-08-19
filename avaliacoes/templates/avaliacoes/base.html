@@ -4,13 +4,36 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block titulo %}Validação{% endblock %}</title>
+<script>
+  // Mesma chave e mesmo atributo do admin do Django, para que a escolha de tema
+  // valha nas duas áreas. Aplicado antes da folha de estilo para não haver
+  // lampejo de tema errado no carregamento.
+  (function () {
+    var modo = localStorage.getItem("theme") || "auto";
+    document.documentElement.dataset.theme = modo;
+  })();
+</script>
 <style>
+/* Três estados, como no admin: escolha explícita clara, escolha explícita
+   escura, e "auto" seguindo o sistema. O padrão é auto. */
 :root{color-scheme:light dark;
  --fundo:#f7f6f3;--carta:#fff;--borda:#e2dfd8;--tinta:#1b1917;--tinta2:#6a655d;
- --acento:#2b5f52;--acento-fraco:#e8f1ee;--alerta:#8a4b2a;--alerta-fraco:#f8ece4;--erro:#8f2f2f}
-@media (prefers-color-scheme:dark){:root{
+ --acento:#2b5f52;--acento-fraco:#e8f1ee;--alerta:#8a4b2a;--alerta-fraco:#f8ece4;--erro:#8f2f2f;
+ /* Cor do texto sobre o acento. Muda com o tema porque o acento inverte de
+    escuro para claro — texto branco sobre o acento claro seria ilegível. */
+ --sobre-acento:#fff}
+
+html[data-theme="dark"]{color-scheme:dark;
  --fundo:#15140f;--carta:#1e1d19;--borda:#33312a;--tinta:#efece5;--tinta2:#a49e93;
- --acento:#87cfba;--acento-fraco:#14302a;--alerta:#e2b083;--alerta-fraco:#31261b;--erro:#e59292}}
+ --acento:#87cfba;--acento-fraco:#14302a;--alerta:#e2b083;--alerta-fraco:#31261b;--erro:#e59292;
+ --sobre-acento:#12211c}
+
+@media (prefers-color-scheme:dark){
+ html[data-theme="auto"]{color-scheme:dark;
+  --fundo:#15140f;--carta:#1e1d19;--borda:#33312a;--tinta:#efece5;--tinta2:#a49e93;
+  --acento:#87cfba;--acento-fraco:#14302a;--alerta:#e2b083;--alerta-fraco:#31261b;--erro:#e59292;
+  --sobre-acento:#12211c}
+}
 *{box-sizing:border-box}
 body{margin:0;background:var(--fundo);color:var(--tinta);
  font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
@@ -26,7 +49,8 @@ a{color:var(--acento)}
 .carta{background:var(--carta);border:1px solid var(--borda);border-radius:10px;padding:1.25rem 1.4rem;margin-bottom:1.25rem}
 .barra{height:6px;background:var(--borda);border-radius:99px;overflow:hidden;margin:.6rem 0 0}
 .barra span{display:block;height:100%;background:var(--acento)}
-.botao{display:inline-block;background:var(--acento);color:#fff;border:0;border-radius:7px;
+mark{background:var(--acento-fraco);color:var(--tinta);padding:0 .1em;border-radius:2px}
+.botao{display:inline-block;background:var(--acento);color:var(--sobre-acento);border:0;border-radius:7px;
  padding:.7rem 1.4rem;font:600 1rem/1 inherit;cursor:pointer;text-decoration:none}
 .botao.secundario{background:transparent;color:var(--acento);border:1px solid var(--acento)}
 .aviso{background:var(--alerta-fraco);color:var(--alerta);border:1px solid var(--alerta);
@@ -44,6 +68,8 @@ th{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ti
 <header>
   <span class="marca">Validação por especialistas</span>
   <nav>
+    <button type="button" id="alternar-tema" title="Alternar tema"
+            style="background:none;border:0;color:var(--acento);cursor:pointer;font:inherit">tema</button>
     {% if user.is_authenticated %}
       <a href="{% url 'painel' %}">Painel</a>
       {% if user.is_staff %}<a href="/admin/">Admin</a>{% endif %}
@@ -57,5 +83,25 @@ th{font-size:.78rem;text-transform:uppercase;letter-spacing:.04em;color:var(--ti
 {% if messages %}{% for m in messages %}<div class="aviso {% if m.tags == 'error' %}erro{% endif %}">{{ m }}</div>{% endfor %}{% endif %}
 {% block conteudo %}{% endblock %}
 </main>
+<script>
+  // Cicla entre os mesmos três estados do admin e grava na mesma chave, de modo
+  // que alternar aqui também muda o tema de lá.
+  (function () {
+    var botao = document.getElementById("alternar-tema");
+    var ciclo = {auto: "light", light: "dark", dark: "auto"};
+    var rotulos = {auto: "tema: automático", light: "tema: claro", dark: "tema: escuro"};
+    function mostrar() {
+      var modo = document.documentElement.dataset.theme || "auto";
+      botao.textContent = rotulos[modo];
+    }
+    botao.addEventListener("click", function () {
+      var modo = ciclo[document.documentElement.dataset.theme || "auto"];
+      document.documentElement.dataset.theme = modo;
+      localStorage.setItem("theme", modo);
+      mostrar();
+    });
+    mostrar();
+  })();
+</script>
 </body>
 </html>

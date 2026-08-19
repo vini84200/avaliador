@@ -9,8 +9,8 @@
 .campo .val.destaque{font-size:1.2rem;font-weight:600}
 blockquote{margin:0;padding:.7rem 1rem;background:var(--acento-fraco);border-radius:7px;
  font-family:Georgia,"Times New Roman",serif;line-height:1.65}
-blockquote mark{background:transparent;color:var(--acento);font-weight:700;
- box-shadow:inset 0 -.55em 0 var(--acento-fraco);filter:brightness(.85)}
+/* Sem filter: ele escurece a marcação no tema escuro, onde ela já é escura. */
+blockquote mark{background:transparent;color:var(--acento);font-weight:700}
 pre{background:var(--fundo);border:1px solid var(--borda);border-radius:7px;padding:.7rem;
  overflow-x:auto;font-size:.85rem}
 fieldset{border:1px solid var(--borda);border-radius:8px;padding:1rem 1.1rem;margin:0 0 1.1rem}

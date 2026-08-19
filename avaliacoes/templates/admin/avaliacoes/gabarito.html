@@ -1,10 +1,10 @@
 {% extends "admin/avaliacoes/base_gestao.html" %}
 {% block corpo %}
 <style>
-  .item{border:1px solid #ddd;border-radius:8px;padding:1rem;background:#fff;margin-bottom:1.2rem}
+  .item{border:1px solid var(--hairline-color);border-radius:8px;padding:1rem;background:var(--body-bg);margin-bottom:1.2rem}
   .campo{margin-bottom:.8rem}
-  .campo .rot{font-size:.72rem;text-transform:uppercase;color:#666}
-  blockquote{margin:0;padding:.6rem .9rem;background:#eef4f2;border-radius:6px}
+  .campo .rot{font-size:.72rem;text-transform:uppercase;color:var(--body-quiet-color)}
+  blockquote{margin:0;padding:.6rem .9rem;background:var(--selected-row);border-radius:6px}
 </style>
 
 <p>Pesquisa: {{ pesquisa.nome }} · item <code>{{ item.chave_externa }}</code>
@@ -22,7 +22,7 @@
 </div>
 
 <h2>Resposta esperada</h2>
-<p style="color:#666">Preencha apenas o que este item deve cobrar; o que ficar em branco não
+<p style="color:var(--body-quiet-color)">Preencha apenas o que este item deve cobrar; o que ficar em branco não
 entra no gabarito. Em escalas, informe a <strong>faixa aceita</strong> — exigir um valor exato
 mede obediência, não competência.</p>
 
@@ -31,7 +31,7 @@ mede obediência, não competência.</p>
   <p><input type="submit" value="Salvar gabarito" class="default"></p>
 </form>
 
-<p style="color:#666;font-size:.9em">Um bom item-ouro é <strong>inequívoco</strong> — dois
+<p style="color:var(--body-quiet-color);font-size:.9em">Um bom item-ouro é <strong>inequívoco</strong> — dois
 especialistas concordariam sem discussão. Item ambíguo mede desacordo legítimo e pune o avaliador
 cuidadoso. Mantenha metade dos itens-ouro claramente bons e metade claramente ruins.</p>
 {% endblock %}

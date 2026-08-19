@@ -2,16 +2,16 @@
 {% block corpo %}
 <style>
   .cartoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1rem;margin:1rem 0}
-  .cartao{border:1px solid #ddd;border-radius:6px;padding:.8rem}
+  .cartao{border:1px solid var(--hairline-color);border-radius:6px;padding:.8rem}
   .cartao .n{font-size:1.6rem;font-weight:700}
-  .cartao .r{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:#666}
+  .cartao .r{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--body-quiet-color)}
   .lista li{margin:.35rem 0}
-  .ok{color:#1f6f5c;font-weight:600}
-  .falta{color:#a33;font-weight:600}
+  .ok{color:var(--primary);font-weight:600}
+  .falta{color:var(--error-fg);font-weight:600}
   .barra-acoes a{margin-right:.4rem}
-  .ciclo{border:1px solid #ddd;border-radius:6px;padding:.9rem 1rem;background:#fafafa}
+  .ciclo{border:1px solid var(--hairline-color);border-radius:6px;padding:.9rem 1rem;background:var(--darkened-bg)}
   .ciclo button{margin-right:.4rem}
-  .dica{color:#666;font-size:.9em}
+  .dica{color:var(--body-quiet-color);font-size:.9em}
 </style>
 
 <div class="ciclo">
@@ -53,7 +53,7 @@
 <ul class="lista">
 {% for titulo, ok, dica, _ in verificacoes %}
   <li><span class="{% if ok %}ok{% else %}falta{% endif %}">{% if ok %}✓{% else %}✗{% endif %}</span>
-      {{ titulo }}{% if not ok %} — <span style="color:#666">{{ dica }}</span>{% endif %}</li>
+      {{ titulo }}{% if not ok %} — <span style="color:var(--body-quiet-color)">{{ dica }}</span>{% endif %}</li>
 {% endfor %}
 </ul>
 {% if pronta %}<p class="ok">Tudo pronto para abrir a coleta.</p>{% endif %}
@@ -70,7 +70,7 @@
   </tr>
   {% empty %}<tr><td colspan="4">Nenhuma população. Adicione na edição da pesquisa.</td></tr>{% endfor %}
 </table>
-<p style="color:#666;font-size:.9em">As populações aparecem pelo nome real: quem envia os dados
+<p style="color:var(--body-quiet-color);font-size:.9em">As populações aparecem pelo nome real: quem envia os dados
 já sabe a que população eles pertencem. O código opaco (A, B, C) fica restrito à tela de análise,
 que é onde o cegamento importa — e por isso ele não é exibido aqui.</p>
 

@@ -11,7 +11,7 @@
     {% elif campo.tipo == "destaque" %}<div class="val destaque">{{ campo.valor }}</div>
     {% else %}<div class="val">{{ campo.valor }}</div>{% endif %}
   </div>
-  {% empty %}<p style="color:#a33">Nenhum campo resolveu — volte à etapa de exibição.</p>{% endfor %}
+  {% empty %}<p style="color:var(--error-fg)">Nenhum campo resolveu — volte à etapa de exibição.</p>{% endfor %}
 </div>
 
 <h2>Roteiro</h2>

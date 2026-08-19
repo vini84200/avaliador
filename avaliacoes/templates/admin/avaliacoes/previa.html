@@ -1,13 +1,13 @@
 {% extends "admin/avaliacoes/base_gestao.html" %}
 {% block corpo %}
 <style>
-  .item{border:1px solid #ddd;border-radius:8px;padding:1.1rem;background:#fff}
+  .item{border:1px solid var(--hairline-color);border-radius:8px;padding:1.1rem;background:var(--body-bg)}
   .campo{margin-bottom:1rem}
-  .campo .rot{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:#666}
+  .campo .rot{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--body-quiet-color)}
   .campo .val{font-size:1rem}
   .campo .val.destaque{font-size:1.2rem;font-weight:600}
-  blockquote{margin:0;padding:.6rem .9rem;background:#eef4f2;border-radius:6px}
-  .aus{color:#a33}
+  blockquote{margin:0;padding:.6rem .9rem;background:var(--selected-row);border-radius:6px}
+  .aus{color:var(--error-fg)}
 </style>
 
 {% if item %}
@@ -31,7 +31,7 @@
 
 <h3 style="margin-top:1.4rem">Roteiro</h3>
 <ul>
-  {% for p in perguntas %}<li>{{ p.texto }} <span style="color:#666">({{ p.get_tipo_display }})</span></li>{% endfor %}
+  {% for p in perguntas %}<li>{{ p.texto }} <span style="color:var(--body-quiet-color)">({{ p.get_tipo_display }})</span></li>{% endfor %}
 </ul>
 {% if rotulos %}<p>{{ rotulos|length }} rótulo(s) de problema.</p>{% endif %}
 {% else %}
@@ -53,14 +53,14 @@
   </tr>
   {% endfor %}
 </table>
-<p style="color:#666;font-size:.9em">Analisados {{ diagnostico.itens_analisados }} itens.
+<p style="color:var(--body-quiet-color);font-size:.9em">Analisados {{ diagnostico.itens_analisados }} itens.
 Um campo presente em 0 itens nunca aparece na tela — quase sempre é chave errada.</p>
 {% endif %}
 
 {% if diagnostico.nao_exibidas %}
 <p><strong>Campos existentes nos dados e não exibidos:</strong>
   {% for c in diagnostico.nao_exibidas %}<code>{{ c }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
-<p style="color:#666;font-size:.9em">Nem tudo precisa ser exibido, mas confira se algo relevante ficou de fora.</p>
+<p style="color:var(--body-quiet-color);font-size:.9em">Nem tudo precisa ser exibido, mas confira se algo relevante ficou de fora.</p>
 {% endif %}
 
 <p><a class="button" href="{% url 'admin:avaliacoes_pesquisa_painel' pesquisa.pk %}">Voltar ao painel</a>
