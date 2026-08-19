@@ -1,0 +1,28 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<div style="max-width:60rem">
+<style>
+  .passos{display:flex;gap:.4rem;list-style:none;padding:0;margin:0 0 1.6rem;flex-wrap:wrap}
+  .passos li{padding:.35rem .8rem;border-radius:99px;background:#eee;color:#666;font-size:.85rem}
+  .passos li.atual{background:#2b5f52;color:#fff;font-weight:600}
+  .assistente table{width:100%}
+  .assistente th{text-align:left;font-size:.78rem;text-transform:uppercase;color:#666}
+  .assistente td,.assistente th{padding:.4rem .5rem;border-bottom:1px solid #eee;vertical-align:top}
+  .dica{color:#666;font-size:.9em}
+  .exemplo{font-family:ui-monospace,Menlo,monospace;font-size:.8rem;color:#555}
+  .item{border:1px solid #ddd;border-radius:8px;padding:1rem;background:#fff}
+  .campo{margin-bottom:.9rem}
+  .campo .rot{font-size:.72rem;text-transform:uppercase;color:#666}
+  .campo .val.destaque{font-size:1.2rem;font-weight:600}
+  blockquote{margin:0;padding:.6rem .9rem;background:#eef4f2;border-radius:6px}
+</style>
+
+<ol class="passos">
+  {% for chave, rotulo, atual in etapas %}
+  <li class="{% if atual %}atual{% endif %}">{{ forloop.counter }}. {{ rotulo }}</li>
+  {% endfor %}
+</ol>
+
+<div class="assistente">{% block assistente %}{% endblock %}</div>
+</div>
+{% endblock %}

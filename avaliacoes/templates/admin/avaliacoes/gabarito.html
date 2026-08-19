@@ -1,0 +1,37 @@
+{% extends "admin/avaliacoes/base_gestao.html" %}
+{% block corpo %}
+<style>
+  .item{border:1px solid #ddd;border-radius:8px;padding:1rem;background:#fff;margin-bottom:1.2rem}
+  .campo{margin-bottom:.8rem}
+  .campo .rot{font-size:.72rem;text-transform:uppercase;color:#666}
+  blockquote{margin:0;padding:.6rem .9rem;background:#eef4f2;border-radius:6px}
+</style>
+
+<p>Pesquisa: {{ pesquisa.nome }} · item <code>{{ item.chave_externa }}</code>
+  {% if item.e_ouro %}· <strong>já é item-ouro</strong>{% endif %}</p>
+
+<div class="item">
+  {% for campo in campos %}
+  <div class="campo">
+    <div class="rot">{{ campo.rotulo }}</div>
+    {% if campo.tipo == "citacao" %}<blockquote>{{ campo.valor|safe }}</blockquote>
+    {% elif campo.tipo == "lista" %}<ul>{% for v in campo.valor %}<li>{{ v }}</li>{% endfor %}</ul>
+    {% else %}<div>{{ campo.valor }}</div>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+<h2>Resposta esperada</h2>
+<p style="color:#666">Preencha apenas o que este item deve cobrar; o que ficar em branco não
+entra no gabarito. Em escalas, informe a <strong>faixa aceita</strong> — exigir um valor exato
+mede obediência, não competência.</p>
+
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  <p><input type="submit" value="Salvar gabarito" class="default"></p>
+</form>
+
+<p style="color:#666;font-size:.9em">Um bom item-ouro é <strong>inequívoco</strong> — dois
+especialistas concordariam sem discussão. Item ambíguo mede desacordo legítimo e pune o avaliador
+cuidadoso. Mantenha metade dos itens-ouro claramente bons e metade claramente ruins.</p>
+{% endblock %}

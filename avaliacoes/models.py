@@ -139,7 +139,13 @@ class Populacao(models.Model):
     """Um dos conjuntos comparados (um sistema, um modelo, uma configuração)."""
 
     pesquisa = models.ForeignKey(Pesquisa, related_name="populacoes", on_delete=models.CASCADE)
-    codigo = models.CharField(max_length=8, help_text="Rótulo opaco mostrado na análise cega (A, B, C...).")
+    codigo = models.CharField(
+        max_length=8,
+        help_text="Rótulo opaco usado APENAS na análise, enquanto ela estiver cega. A área de "
+                  "gestão não o exibe: quem envia os dados já sabe a que população eles "
+                  "pertencem, então mostrar o código ali não protege nada — só ensina o "
+                  "mapeamento a quem vai fazer a leitura cega depois.",
+    )
     nome = models.CharField(max_length=200, help_text="Identificação real — nunca exibida ao avaliador.")
     descricao = models.TextField(blank=True)
     tamanho_total = models.PositiveIntegerField(
@@ -158,7 +164,9 @@ class Populacao(models.Model):
         ordering = ["codigo"]
 
     def __str__(self):
-        return f"{self.codigo} ({self.nome})"
+        # Só o nome real: este texto aparece em listagens e seletores da gestão,
+        # e o código não pode circular por ali (ver help_text de `codigo`).
+        return self.nome
 
 
 class Item(models.Model):
@@ -198,7 +206,7 @@ class Item(models.Model):
         unique_together = [("populacao", "chave_externa")]
 
     def __str__(self):
-        return f"{self.populacao.codigo}:{self.chave_externa}"
+        return f"{self.populacao.nome}: {self.chave_externa}"
 
 
 class Pergunta(models.Model):
@@ -406,3 +414,71 @@ class RespostaRotulo(models.Model):
 
     def __str__(self):
         return self.rotulo.nome
+
+
+class RascunhoPesquisa(models.Model):
+    """Estudo em construção pelo assistente, antes de virar uma `Pesquisa`.
+
+    Existe como registro no banco, e não como estado de sessão, por dois
+    motivos: os dados importados podem ter milhares de itens (grandes demais
+    para uma sessão), e montar um estudo é um trabalho que se interrompe e
+    retoma — perder tudo ao fechar a aba seria o comportamento errado.
+
+    Nada aqui vira pesquisa até a última etapa, então abandonar um rascunho não
+    deixa estudo pela metade.
+    """
+
+    class Etapa(models.TextChoices):
+        DADOS = "dados", "Dados das populações"
+        EXIBICAO = "exibicao", "Campos exibidos"
+        ROTEIRO = "roteiro", "Roteiro de avaliação"
+        PARAMETROS = "parametros", "Amostragem e controles"
+        REVISAO = "revisao", "Revisão"
+        CONCLUIDO = "concluido", "Concluído"
+
+    nome = models.CharField(max_length=200, blank=True)
+    criado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="rascunhos"
+    )
+    etapa = models.CharField(max_length=20, choices=Etapa.choices, default=Etapa.DADOS)
+    definicao = models.JSONField(default=dict, blank=True)
+    pesquisa = models.ForeignKey(
+        Pesquisa, null=True, blank=True, on_delete=models.SET_NULL, related_name="rascunhos"
+    )
+    criada_em = models.DateTimeField(auto_now_add=True)
+    atualizada_em = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "rascunho de pesquisa"
+        verbose_name_plural = "rascunhos de pesquisa"
+        ordering = ["-atualizada_em"]
+
+    def __str__(self):
+        return self.nome or f"rascunho {self.pk}"
+
+    def total_registros(self):
+        return sum(p.total for p in self.populacoes.all())
+
+
+class RascunhoPopulacao(models.Model):
+    """Os registros de uma população, já lidos do arquivo enviado.
+
+    Guardar os registros aqui — e não o arquivo — é o que permite que as etapas
+    seguintes (inferir campos, prever a tela, sugerir tipos) funcionem sem
+    reabrir nem reprocessar nada, e independentemente do formato de origem.
+    """
+
+    rascunho = models.ForeignKey(RascunhoPesquisa, related_name="populacoes", on_delete=models.CASCADE)
+    nome = models.CharField(max_length=200)
+    arquivo_original = models.CharField(max_length=300, blank=True)
+    formato = models.CharField(max_length=20, blank=True)
+    registros = models.JSONField(default=list)
+    total = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        verbose_name = "população do rascunho"
+        verbose_name_plural = "populações do rascunho"
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.nome

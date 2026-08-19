@@ -8,6 +8,10 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "whitenoise>=6.7",
     "gunicorn>=23.0",
+    # Leitura de Parquet no assistente de importação. É a única dependência
+    # pesada do projeto; se for um problema no seu ambiente, remova-a — a
+    # plataforma degrada com mensagem clara e segue aceitando JSON e CSV.
+    "pyarrow>=18.0",
 ]
 
 [tool.uv]

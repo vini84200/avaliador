@@ -499,6 +499,109 @@ class TestesGestaoPelaInterface(BaseComPesquisa):
         self.pesquisa.refresh_from_db()
         self.assertEqual(self.pesquisa.estado, Pesquisa.Estado.COLETA)
 
+    def test_painel_lista_pendencias(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        corpo = cliente.get(f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/painel/").content.decode()
+        # Ainda não há filas nem itens-ouro cadastrados por gabarito.
+        self.assertIn("Sorteie as filas", corpo)
+        self.assertIn("Populações", corpo)
+
+    def test_gestao_mostra_nome_real_e_esconde_o_codigo(self):
+        """Na gestão vale o inverso da análise.
+
+        Quem envia os itens já sabe a que população eles pertencem, então
+        exibir o código ali não protege nada — apenas ensina o mapeamento a
+        quem fará a leitura cega depois. O código existe só para a análise.
+        """
+        self.montar()
+        for indice, populacao in enumerate(self.populacoes):
+            populacao.codigo = f"ZZ{indice}"   # distintivo, para poder ser procurado
+            populacao.save()
+        _, cliente = self._pesquisador()
+
+        paginas = [
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/painel/",
+            "/admin/avaliacoes/populacao/",
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/change/",
+            "/admin/avaliacoes/item/",
+        ]
+        for url in paginas:
+            corpo = cliente.get(url).content.decode()
+            for populacao in self.populacoes:
+                self.assertIn(populacao.nome, corpo, f"{url} deveria mostrar o nome real")
+                self.assertNotIn(populacao.codigo, corpo, f"{url} vazou o código opaco")
+
+    def test_analise_continua_usando_o_codigo_enquanto_cega(self):
+        """O cegamento segue valendo onde importa: na leitura dos resultados."""
+        self.montar()
+        for indice, populacao in enumerate(self.populacoes):
+            populacao.codigo = f"ZZ{indice}"
+            populacao.save()
+        usuario = get_user_model().objects.create_user("coord2", password="s", is_staff=True)
+        cliente = Client()
+        cliente.login(username="coord2", password="s")
+
+        corpo = cliente.get(f"/p/{self.pesquisa.slug}/analise/").content.decode()
+        for populacao in self.populacoes:
+            self.assertIn(populacao.codigo, corpo)
+            self.assertNotIn(populacao.nome, corpo)
+
+    def test_previa_mostra_item_e_diagnostica_campos(self):
+        self.montar()
+        # Campo com chave errada: não aparece em item algum.
+        self.pesquisa.campos_exibicao = [
+            {"chave": "nome", "rotulo": "Nome", "tipo": "texto"},
+            {"chave": "inexistente", "rotulo": "Fantasma", "tipo": "texto"},
+        ]
+        self.pesquisa.save()
+        _, cliente = self._pesquisador()
+        corpo = cliente.get(f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/previa/").content.decode()
+        self.assertIn("Como o avaliador verá", corpo)
+        self.assertIn("inexistente", corpo)
+        self.assertIn("0/", corpo)  # presente em zero itens
+
+    def test_define_gabarito_pelo_formulario(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        item = Item.objects.filter(populacao__pesquisa=self.pesquisa, e_ouro=False).first()
+        self.assertFalse(item.e_ouro)
+
+        resposta = cliente.post(f"/admin/avaliacoes/item/{item.pk}/gabarito/", {
+            f"min_{self.pergunta.codigo}": "4",
+            f"max_{self.pergunta.codigo}": "5",
+            "explicacao": "Caso claramente bom.",
+        }, follow=True)
+        self.assertEqual(resposta.status_code, 200)
+
+        item.refresh_from_db()
+        self.assertTrue(item.e_ouro)
+        self.assertEqual(item.gabarito, {self.pergunta.codigo: {"minimo": 4, "maximo": 5}})
+        self.assertEqual(item.explicacao, "Caso claramente bom.")
+        # E o gabarito criado pela interface é aceito pela avaliação de acerto.
+        self.assertTrue(estatistica.avaliar_acerto_ouro(4, item.gabarito[self.pergunta.codigo]))
+        self.assertFalse(estatistica.avaliar_acerto_ouro(2, item.gabarito[self.pergunta.codigo]))
+
+    def test_gabarito_recusa_faixa_invertida(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        item = Item.objects.filter(populacao__pesquisa=self.pesquisa, e_ouro=False).first()
+        cliente.post(f"/admin/avaliacoes/item/{item.pk}/gabarito/", {
+            f"min_{self.pergunta.codigo}": "5",
+            f"max_{self.pergunta.codigo}": "2",
+        })
+        item.refresh_from_db()
+        self.assertFalse(item.e_ouro, "aceitou faixa com mínimo maior que o máximo")
+
+    def test_gabarito_vazio_remove_o_item_ouro(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        item = Item.objects.filter(populacao__pesquisa=self.pesquisa, e_ouro=True).first()
+        cliente.post(f"/admin/avaliacoes/item/{item.pk}/gabarito/", {"explicacao": ""}, follow=True)
+        item.refresh_from_db()
+        self.assertFalse(item.e_ouro)
+        self.assertEqual(item.gabarito, {})
+
     def test_abrir_sem_filas_e_recusado(self):
         self.montar()
         _, cliente = self._pesquisador()
@@ -509,6 +612,169 @@ class TestesGestaoPelaInterface(BaseComPesquisa):
         }, follow=True)
         self.pesquisa.refresh_from_db()
         self.assertEqual(self.pesquisa.estado, Pesquisa.Estado.RASCUNHO)
+
+
+class TestesAssistente(TestCase):
+    """O caminho completo: de arquivos de dados a uma pesquisa pronta."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Group
+
+        usuario = get_user_model().objects.create_user("pesq2", password="senha-de-teste-123")
+        usuario.is_staff = True
+        usuario.save()
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
+        self.cliente = Client()
+        self.cliente.login(username="pesq2", password="senha-de-teste-123")
+
+    def _arquivo_json(self, nome, n=8):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        registros = [
+            {"id": f"{nome}-{i}", "pergunta": f"Pergunta {i}?",
+             "resposta": "Uma resposta longa. " * 20, "chave": f"obj{i}"}
+            for i in range(n)
+        ]
+        return SimpleUploadedFile(f"{nome}.json", json.dumps(registros).encode(),
+                                  content_type="application/json")
+
+    def test_leitura_dos_tres_formatos(self):
+        from .leitura import ler_arquivo
+
+        registros = [{"a": "1", "b": "x"}, {"a": "2", "b": "y"}]
+
+        lidos, formato = ler_arquivo(json.dumps(registros).encode(), "d.json")
+        self.assertEqual(formato, "json")
+        self.assertEqual(lidos, registros)
+
+        csv_bruto = b"a,b\n1,x\n2,y\n"
+        lidos, formato = ler_arquivo(csv_bruto, "d.csv")
+        self.assertEqual(formato, "csv")
+        self.assertEqual(lidos, registros)
+
+        import io
+
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        buffer = io.BytesIO()
+        pq.write_table(pa.Table.from_pylist(registros), buffer)
+        lidos, formato = ler_arquivo(buffer.getvalue(), "d.parquet")
+        self.assertEqual(formato, "parquet")
+        self.assertEqual(lidos, registros)
+
+    def test_formato_desconhecido_da_mensagem_util(self):
+        from .leitura import ler_arquivo
+
+        with self.assertRaises(ValueError) as contexto:
+            ler_arquivo(b"qualquer", "dados.xlsx")
+        self.assertIn(".json", str(contexto.exception))
+
+    def test_inferencia_sugere_formato_e_esconde_identificador(self):
+        from .leitura import inferir_esquema
+
+        registros = [{"id": "a1", "titulo": "Curto", "corpo": "Texto longo. " * 40,
+                      "tags": ["x", "y"]}] * 5
+        por_chave = {c["chave"]: c for c in inferir_esquema(registros)}
+        self.assertFalse(por_chave["id"]["exibir"], "identificador não deveria ser exibido")
+        self.assertEqual(por_chave["corpo"]["tipo"], "citacao")
+        self.assertEqual(por_chave["tags"]["tipo"], "lista")
+        self.assertTrue(por_chave["titulo"]["exibir"])
+
+    def test_fluxo_completo_do_assistente(self):
+        from .models import Item, Pesquisa, RascunhoPesquisa
+
+        # 1. dados
+        resposta = self.cliente.post("/admin/avaliacoes/pesquisa/assistente/", {
+            "nome": "Estudo pelo assistente",
+            "arquivos": [self._arquivo_json("sistema-a"), self._arquivo_json("sistema-b")],
+        })
+        self.assertEqual(resposta.status_code, 302)
+        rascunho = RascunhoPesquisa.objects.get(nome="Estudo pelo assistente")
+        self.assertEqual(rascunho.populacoes.count(), 2)
+        self.assertEqual(rascunho.total_registros(), 16)
+
+        # 2. exibição — marca dois campos
+        campos = rascunho.definicao["campos_detectados"]
+        dados = {"form-TOTAL_FORMS": str(len(campos)), "form-INITIAL_FORMS": str(len(campos))}
+        for i, campo in enumerate(campos):
+            dados[f"form-{i}-chave"] = campo["chave"]
+            dados[f"form-{i}-rotulo"] = campo["rotulo"]
+            dados[f"form-{i}-tipo"] = campo["tipo"]
+            if campo["chave"] in ("pergunta", "resposta"):
+                dados[f"form-{i}-exibir"] = "on"
+                # Ordem invertida em relação à detecção, para verificar que ela é respeitada.
+                dados[f"form-{i}-ordem"] = "1" if campo["chave"] == "resposta" else "0"
+        resposta = self.cliente.post(
+            f"/admin/avaliacoes/pesquisa/assistente/{rascunho.pk}/exibicao/", dados)
+        self.assertEqual(resposta.status_code, 302)
+        rascunho.refresh_from_db()
+        exibidos = rascunho.definicao["campos_exibicao"]
+        self.assertEqual(len(exibidos), 2)
+        self.assertEqual([c["chave"] for c in exibidos], ["pergunta", "resposta"],
+                         "a ordem escolhida não foi respeitada")
+
+        # 3. roteiro
+        resposta = self.cliente.post(
+            f"/admin/avaliacoes/pesquisa/assistente/{rascunho.pk}/roteiro/", {
+                "perg-TOTAL_FORMS": "1", "perg-INITIAL_FORMS": "0",
+                "perg-0-codigo": "correcao", "perg-0-texto": "Está correta?",
+                "perg-0-tipo": "escala", "perg-0-ajuda": "",
+                "rot-TOTAL_FORMS": "1", "rot-INITIAL_FORMS": "0",
+                "rot-0-codigo": "invencao", "rot-0-nome": "Informação inventada",
+                "rot-0-gravidade": "3",
+            })
+        self.assertEqual(resposta.status_code, 302)
+
+        # 4. parâmetros
+        resposta = self.cliente.post(
+            f"/admin/avaliacoes/pesquisa/assistente/{rascunho.pk}/parametros/", {
+                "instrucoes": "Julgue pelo que está na tela.",
+                "itens_por_avaliador": "10", "fracao_sobreposicao": "0.2",
+                "fracao_reteste": "0.1", "itens_ouro_por_avaliador": "2",
+                "semente": "42", "cega_dupla": "on",
+                "chave_externa": "id", "chave_equivalencia": "chave",
+            })
+        self.assertEqual(resposta.status_code, 302)
+
+        # 5. revisão mostra a prévia antes de criar
+        corpo = self.cliente.get(
+            f"/admin/avaliacoes/pesquisa/assistente/{rascunho.pk}/revisao/").content.decode()
+        self.assertIn("Como o avaliador verá", corpo)
+        self.assertIn("Pergunta 0?", corpo)
+
+        # 5b. cria
+        resposta = self.cliente.post(
+            f"/admin/avaliacoes/pesquisa/assistente/{rascunho.pk}/revisao/")
+        self.assertEqual(resposta.status_code, 302)
+
+        pesquisa = Pesquisa.objects.get(nome="Estudo pelo assistente")
+        self.assertEqual(pesquisa.populacoes.count(), 2)
+        self.assertEqual(pesquisa.perguntas.count(), 1)
+        self.assertEqual(pesquisa.rotulos.count(), 1)
+        self.assertEqual(pesquisa.semente, 42)
+        self.assertEqual(Item.objects.filter(populacao__pesquisa=pesquisa).count(), 16)
+
+        item = Item.objects.filter(populacao__pesquisa=pesquisa).first()
+        self.assertTrue(item.chave_equivalencia, "chave de equivalência não foi aplicada")
+        self.assertIn("pergunta", item.dados)
+
+        rascunho.refresh_from_db()
+        self.assertEqual(rascunho.etapa, RascunhoPesquisa.Etapa.CONCLUIDO)
+        # Os registros não ficam duplicados no rascunho depois de virarem itens,
+        # mas o total (o universo) permanece, porque é dele que sai o rendimento.
+        self.assertEqual([len(p.registros) for p in rascunho.populacoes.all()], [0, 0])
+        self.assertEqual(rascunho.total_registros(), 16)
+
+    def test_arquivo_invalido_nao_cria_rascunho_orfao(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from .models import RascunhoPesquisa
+
+        ruim = SimpleUploadedFile("dados.json", b"{nao eh json", content_type="application/json")
+        self.cliente.post("/admin/avaliacoes/pesquisa/assistente/",
+                          {"nome": "Vai falhar", "arquivos": [ruim]})
+        self.assertFalse(RascunhoPesquisa.objects.filter(nome="Vai falhar").exists())
 
 
 class TestesFluxo(BaseComPesquisa):

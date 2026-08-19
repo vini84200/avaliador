@@ -16,6 +16,7 @@ from django.utils import timezone
 from .amostragem import proxima_atribuicao
 from .analise import montar_analise
 from .exportacao import exportar_respostas_csv
+from .servicos import campos_para_exibir as _campos_para_exibir
 from .models import Participacao, Pergunta, Pesquisa, Resposta, RespostaPergunta, RespostaRotulo
 
 
@@ -47,33 +48,6 @@ def instrucoes(request, slug):
     pesquisa = get_object_or_404(Pesquisa, slug=slug)
     get_object_or_404(Participacao, pesquisa=pesquisa, avaliador=request.user, ativa=True)
     return render(request, "avaliacoes/instrucoes.html", {"pesquisa": pesquisa})
-
-
-def _campos_para_exibir(pesquisa, item):
-    """Aplica `campos_exibicao` ao JSON do item. Campos ausentes são omitidos
-    em silêncio: uma população pode ter metadados que outra não tem, e mostrar
-    'None' entregaria a origem do item."""
-    campos = []
-    for definicao in pesquisa.campos_exibicao or []:
-        chave = definicao.get("chave")
-        if not chave:
-            continue
-        valor = item.dados
-        for parte in str(chave).split("."):
-            if isinstance(valor, dict):
-                valor = valor.get(parte)
-            else:
-                valor = None
-                break
-        if valor in (None, "", [], {}):
-            continue
-        campos.append({
-            "rotulo": definicao.get("rotulo", chave),
-            "tipo": definicao.get("tipo", "texto"),
-            "valor": valor,
-            "ajuda": definicao.get("ajuda", ""),
-        })
-    return campos
 
 
 @login_required

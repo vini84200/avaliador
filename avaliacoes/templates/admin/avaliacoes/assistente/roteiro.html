@@ -1,0 +1,35 @@
+{% extends "admin/avaliacoes/assistente/base.html" %}
+{% block assistente %}
+<form method="post" style="margin-bottom:1.5rem">{% csrf_token %}
+  <label>Começar de um modelo:
+    <select name="modelo">{% for chave, nome in modelos %}<option value="{{ chave }}">{{ nome }}</option>{% endfor %}</select>
+  </label>
+  <input type="submit" value="Carregar modelo">
+</form>
+
+<form method="post">{% csrf_token %}
+<h2>Perguntas</h2>
+{{ formset_perguntas.management_form }}
+<table>
+  <tr><th>Código</th><th>Pergunta</th><th>Tipo</th><th>Critério (ajuda ao avaliador)</th></tr>
+  {% for form in formset_perguntas %}
+  <tr><td>{{ form.codigo }}</td><td>{{ form.texto }}</td><td>{{ form.tipo }}</td><td>{{ form.ajuda }}</td></tr>
+  {% endfor %}
+</table>
+<p class="dica">Uma pergunta, um construto. "Está correto e completo?" produz dados que não se
+interpretam. O desfecho principal deve ser uma <strong>escala</strong>: é o único tipo que a
+análise compara com teste e tamanho de efeito. Linhas em branco são ignoradas.</p>
+
+<h2>Rótulos de problema</h2>
+{{ formset_rotulos.management_form }}
+<table>
+  <tr><th>Código</th><th>Nome</th><th>Gravidade</th></tr>
+  {% for form in formset_rotulos %}
+  <tr><td>{{ form.codigo }}</td><td>{{ form.nome }}</td><td>{{ form.gravidade }}</td></tr>
+  {% endfor %}
+</table>
+<p class="dica">Opcionais. São marcáveis em conjunto e dão a leitura qualitativa do estudo.</p>
+
+<p><input type="submit" value="Continuar" class="default"></p>
+</form>
+{% endblock %}

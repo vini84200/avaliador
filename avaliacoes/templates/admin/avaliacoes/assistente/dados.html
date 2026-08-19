@@ -1,0 +1,25 @@
+{% extends "admin/avaliacoes/assistente/base.html" %}
+{% block assistente %}
+<p>Envie <strong>um arquivo por população</strong> — os conjuntos que serão comparados entre si.
+Aceita JSON, CSV e Parquet.</p>
+
+<form method="post" enctype="multipart/form-data">{% csrf_token %}
+  {{ form.as_p }}
+  <p><input type="submit" value="Ler arquivos e continuar" class="default"></p>
+</form>
+
+<p class="dica">Os arquivos são lidos agora e guardados como rascunho; nada é criado até a
+última etapa. Um JSON pode ser uma lista de objetos ou um objeto com <code>itens</code>.</p>
+
+{% if rascunhos %}
+<h2>Rascunhos em andamento</h2>
+<table>
+  <tr><th>Nome</th><th>Etapa</th><th>Registros</th><th>Atualizado</th><th></th></tr>
+  {% for r in rascunhos %}
+  <tr><td>{{ r.nome }}</td><td>{{ r.get_etapa_display }}</td><td>{{ r.total_registros }}</td>
+      <td>{{ r.atualizada_em|date:"d/m H:i" }}</td>
+      <td><a class="button" href="{% url 'admin:avaliacoes_assistente_exibicao' r.pk %}">Retomar</a></td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

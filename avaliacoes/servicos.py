@@ -120,3 +120,78 @@ def importar_registros(populacao, registros, chave_externa=None, chave_equivalen
 
     return {"criados": len(criados), "universo": universo,
             "ouro": sum(1 for i in itens if i.e_ouro)}
+
+
+def campos_para_exibir(pesquisa, item):
+    """Aplica `campos_exibicao` ao JSON do item. Campos ausentes são omitidos
+    em silêncio: uma população pode ter metadados que outra não tem, e mostrar
+    'None' entregaria a origem do item."""
+    campos = []
+    for definicao in pesquisa.campos_exibicao or []:
+        chave = definicao.get("chave")
+        if not chave:
+            continue
+        valor = item.dados
+        for parte in str(chave).split("."):
+            if isinstance(valor, dict):
+                valor = valor.get(parte)
+            else:
+                valor = None
+                break
+        if valor in (None, "", [], {}):
+            continue
+        campos.append({
+            "rotulo": definicao.get("rotulo", chave),
+            "tipo": definicao.get("tipo", "texto"),
+            "valor": valor,
+            "ajuda": definicao.get("ajuda", ""),
+        })
+    return campos
+
+
+def diagnosticar_exibicao(pesquisa, limite=200):
+    """Confere se `campos_exibicao` de fato resolve nos itens importados.
+
+    Um campo com chave errada não dá erro em lugar nenhum: ele simplesmente não
+    aparece na tela do avaliador, e a falha só seria notada quando o estudo já
+    estivesse em coleta. Aqui ela aparece antes.
+    """
+    itens = list(Item.objects.filter(populacao__pesquisa=pesquisa)[:limite])
+    definicoes = pesquisa.campos_exibicao or []
+    tipos_validos = {"texto", "destaque", "citacao", "lista", "codigo", "json", "html"}
+
+    relatorio = []
+    for definicao in definicoes:
+        chave = definicao.get("chave")
+        presentes = sum(1 for i in itens if _resolver(i.dados, chave) not in (None, "", [], {}))
+        relatorio.append({
+            "chave": chave,
+            "rotulo": definicao.get("rotulo", chave),
+            "tipo": definicao.get("tipo", "texto"),
+            "tipo_valido": definicao.get("tipo", "texto") in tipos_validos,
+            "presentes": presentes,
+            "total": len(itens),
+            "pct": round(100 * presentes / len(itens)) if itens else 0,
+        })
+
+    chaves_declaradas = {d.get("chave") for d in definicoes}
+    nao_exibidas = set()
+    for item in itens:
+        if isinstance(item.dados, dict):
+            nao_exibidas |= set(item.dados) - chaves_declaradas
+    return {
+        "campos": relatorio,
+        "itens_analisados": len(itens),
+        "nao_exibidas": sorted(nao_exibidas),
+        "sem_campos": not definicoes,
+    }
+
+
+def _resolver(dados, chave):
+    valor = dados
+    for parte in str(chave or "").split("."):
+        if isinstance(valor, dict):
+            valor = valor.get(parte)
+        else:
+            return None
+    return valor

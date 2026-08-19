@@ -1,0 +1,62 @@
+{% extends "admin/avaliacoes/base_gestao.html" %}
+{% block corpo %}
+<style>
+  .cartoes{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:1rem;margin:1rem 0}
+  .cartao{border:1px solid #ddd;border-radius:6px;padding:.8rem}
+  .cartao .n{font-size:1.6rem;font-weight:700}
+  .cartao .r{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:#666}
+  .lista li{margin:.35rem 0}
+  .ok{color:#1f6f5c;font-weight:600}
+  .falta{color:#a33;font-weight:600}
+  .barra-acoes a{margin-right:.4rem}
+</style>
+
+<p>
+  Estado: <strong>{{ pesquisa.get_estado_display }}</strong>
+  {% if pesquisa.cega %}· <strong>análise cega</strong>{% endif %}
+  {% if pesquisa.modo_treino %}· <strong>modo calibração</strong>{% endif %}
+</p>
+
+<div class="cartoes">
+  <div class="cartao"><div class="r">Populações</div><div class="n">{{ populacoes|length }}</div></div>
+  <div class="cartao"><div class="r">Itens</div><div class="n">{{ n_itens }}</div></div>
+  <div class="cartao"><div class="r">Itens-ouro</div><div class="n">{{ n_ouro }}</div></div>
+  <div class="cartao"><div class="r">Avaliadores</div><div class="n">{{ n_avaliadores }}</div></div>
+  <div class="cartao"><div class="r">Atribuições</div><div class="n">{{ n_atribuicoes }}</div></div>
+</div>
+
+<h2>Antes de abrir a coleta</h2>
+<ul class="lista">
+{% for titulo, ok, dica, _ in verificacoes %}
+  <li><span class="{% if ok %}ok{% else %}falta{% endif %}">{% if ok %}✓{% else %}✗{% endif %}</span>
+      {{ titulo }}{% if not ok %} — <span style="color:#666">{{ dica }}</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% if pronta %}<p class="ok">Tudo pronto. Abra a coleta pela ação na listagem de pesquisas.</p>{% endif %}
+
+<h2>Populações</h2>
+<table>
+  <tr><th>População</th><th>Itens importados</th><th>Universo</th><th></th></tr>
+  {% for p in populacoes %}
+  <tr>
+    <td>{{ p.nome }}</td>
+    <td>{{ p.n }}</td>
+    <td>{{ p.tamanho_total|default:"—" }}</td>
+    <td><a class="button" href="{% url 'admin:avaliacoes_populacao_importar' p.pk %}">Enviar dados</a></td>
+  </tr>
+  {% empty %}<tr><td colspan="4">Nenhuma população. Adicione na edição da pesquisa.</td></tr>{% endfor %}
+</table>
+<p style="color:#666;font-size:.9em">As populações aparecem pelo nome real: quem envia os dados
+já sabe a que população eles pertencem. O código opaco (A, B, C) fica restrito à tela de análise,
+que é onde o cegamento importa — e por isso ele não é exibido aqui.</p>
+
+<h2>Ações</h2>
+<p class="barra-acoes">
+  <a class="button" href="{% url 'admin:avaliacoes_pesquisa_previa' pesquisa.pk %}">Ver prévia do item</a>
+  <a class="button" href="{% url 'admin:avaliacoes_item_changelist' %}?populacao__pesquisa__id__exact={{ pesquisa.pk }}">Itens</a>
+  <a class="button" href="{% url 'admin:avaliacoes_item_changelist' %}?populacao__pesquisa__id__exact={{ pesquisa.pk }}&e_ouro__exact=1">Itens-ouro</a>
+  <a class="button" href="{% url 'admin:avaliacoes_pesquisa_avaliadores' pesquisa.pk %}">Avaliadores</a>
+  <a class="button" href="{% url 'admin:avaliacoes_pesquisa_change' pesquisa.pk %}">Editar pesquisa</a>
+  <a class="button" href="{% url 'analise' pesquisa.slug %}">Análise</a>
+</p>
+{% endblock %}

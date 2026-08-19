@@ -1,0 +1,11 @@
+{% extends "admin/avaliacoes/assistente/base.html" %}
+{% block assistente %}
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  <p><input type="submit" value="Continuar" class="default"></p>
+</form>
+{% if chaves %}
+<p class="dica">Campos disponíveis para identificador e equivalência:
+  {% for c in chaves %}<code>{{ c }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+{% endif %}
+{% endblock %}

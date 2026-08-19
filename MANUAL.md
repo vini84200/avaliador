@@ -90,20 +90,44 @@ avaliação não deve ser alterável por quem conduz o estudo.
 
 ## 4. Criando uma pesquisa
 
-Há dois caminhos, equivalentes: a **interface** (recomendado) e a linha de comando.
+Três caminhos, do mais guiado ao mais direto.
 
-### Pela interface
+### Assistente (recomendado)
+
+`/admin/avaliacoes/pesquisa/assistente/` — ou **Nova pesquisa (assistente)** na
+listagem. Cinco etapas, partindo apenas dos arquivos de dados:
+
+| Etapa | O que se decide |
+|---|---|
+| **1. Dados** | Um arquivo por população: JSON, CSV ou Parquet. Lidos na hora e guardados como rascunho |
+| **2. Exibição** | Quais campos o avaliador vê, com que rótulo, formato e em que ordem — com sugestões inferidas do conteúdo |
+| **3. Roteiro** | Perguntas e rótulos de problema, a partir de um modelo pronto ou do zero |
+| **4. Parâmetros** | Amostragem, sobreposição, reteste, itens-ouro, semente e cegamento |
+| **5. Revisão** | Prévia da tela do avaliador com um item real, e criação |
+
+O rascunho é salvo a cada etapa e aparece em *Rascunhos em andamento* na primeira
+tela. Montar um estudo é trabalho que se interrompe e retoma — nada vira pesquisa
+antes da última etapa, então abandonar um rascunho não deixa estudo pela metade.
+
+**Sobre as sugestões da etapa 2:** texto longo vira citação em bloco, listas viram
+lista, o primeiro campo curto ganha destaque. Campos de identificação (`id`, `uuid`,
+`chave`) e campos presentes em menos de 10% dos itens já vêm desmarcados — um campo
+raro apareceria em uns itens e não em outros, sugerindo diferença entre populações
+onde há apenas lacuna de dados.
+
+**Modelos de roteiro** disponíveis na etapa 3: *Qualidade e utilidade* (duas escalas
+e três rótulos), *Aceitação binária com problemas*, e *Começar do zero*. Partir de um
+modelo evita o erro mais comum — perguntas que misturam dois construtos.
+
+### Pela interface, campo a campo
 
 Em `/admin/avaliacoes/pesquisa/`:
 
-- **Adicionar pesquisa** — formulário com seções para exibição, sorteio, cegamento e
-  encadeamento; e blocos para adicionar populações, perguntas, rótulos e avaliadores
-  na mesma tela.
-- **Nova por definição JSON** (`/admin/avaliacoes/pesquisa/nova-por-definicao/`) —
-  cola-se o JSON descrito abaixo e a pesquisa nasce pronta. Útil para replicar um
-  desenho já validado.
+Em `/admin/avaliacoes/pesquisa/`, **Adicionar pesquisa** abre o formulário completo,
+com blocos para populações, perguntas, rótulos e avaliadores na mesma tela. Serve
+quando o estudo já existe e você quer ajustá-lo, ou quando os dados entram depois.
 
-Depois, na listagem de pesquisas, as ações em lote:
+Na listagem, as ações em lote:
 
 | Ação | O que faz |
 |---|---|
@@ -114,8 +138,31 @@ Depois, na listagem de pesquisas, as ações em lote:
 E os botões por pesquisa: **Avaliadores** (incluir contas, com senhas exibidas uma
 única vez) e **Análise**.
 
-Para importar itens: em `/admin/avaliacoes/populacao/`, botão **Importar itens** na
-população desejada — upload de JSON ou CSV com os mesmos campos da linha de comando.
+### Painel da pesquisa
+
+Cada pesquisa tem um painel (`.../pesquisa/<id>/painel/`) com contadores, os botões de
+cada ação e uma **lista de verificação antes de abrir a coleta**: roteiro definido,
+populações com itens, campos de exibição que resolvem, itens-ouro cadastrados,
+avaliadores incluídos e filas sorteadas.
+
+Ela existe porque as falhas mais caras deste tipo de estudo são omissões silenciosas
+— abrir a coleta sem itens-ouro, ou com um campo que não aparece em item algum, só se
+descobre quando os dados já estão contaminados.
+
+Dali saem também:
+
+- **Enviar dados** por população — upload de JSON, CSV ou Parquet
+- **Ver prévia do item** — renderiza um item como o avaliador o verá, com diagnóstico
+  de cada campo (presença, tipo, e quais campos dos dados não estão sendo exibidos)
+- **Itens-ouro** — em cada item, *Tornar item-ouro* abre um formulário que mostra o
+  item e pede a resposta esperada respondendo ao próprio roteiro, em vez de editar
+  JSON à mão
+
+### Por JSON
+
+**Nova por JSON** (`/admin/avaliacoes/pesquisa/nova-por-definicao/`) aceita a mesma
+definição do comando `criar_pesquisa`, descrita abaixo. Útil para replicar um desenho
+já validado.
 
 ### Pela linha de comando
 

@@ -1,0 +1,31 @@
+{% extends "admin/avaliacoes/assistente/base.html" %}
+{% block assistente %}
+<p>Estes são os campos encontrados nos dados. Escolha o que o avaliador vê, com que rótulo
+e em que formato. As sugestões abaixo são palpites a partir do conteúdo — ajuste à vontade.</p>
+
+<form method="post">{% csrf_token %}
+{{ formset.management_form }}
+<table>
+  <tr><th>Exibir</th><th>Ordem</th><th>Campo</th><th>Rótulo mostrado</th><th>Formato</th><th>Presença</th><th>Exemplo</th></tr>
+  {% for form in formset %}
+  {% with det=detectados|default_if_none:'' %}
+  <tr>
+    <td>{{ form.exibir }}{{ form.chave }}</td>
+    <td>{{ form.ordem }}</td>
+    <td><code>{{ form.chave.value }}</code></td>
+    <td>{{ form.rotulo }}</td>
+    <td>{{ form.tipo }}</td>
+    <td>{% for c in detectados.values %}{% if c.chave == form.chave.value %}{{ c.pct }}%{% endif %}{% endfor %}</td>
+    <td class="exemplo">{% for c in detectados.values %}{% if c.chave == form.chave.value %}{{ c.exemplo|truncatechars:70 }}{% endif %}{% endfor %}</td>
+  </tr>
+  {% endwith %}
+  {% endfor %}
+</table>
+<p><input type="submit" value="Continuar" class="default"></p>
+</form>
+
+<p class="dica">Um campo presente em poucos itens já vem desmarcado: ele apareceria em uns e
+não em outros, sugerindo diferença entre populações onde há apenas lacuna de dados.
+Identificadores internos também ficam de fora por padrão. A <strong>ordem</strong> define a
+sequência na tela do avaliador — a ordem de detecção raramente é a ordem em que faz sentido ler.</p>
+{% endblock %}

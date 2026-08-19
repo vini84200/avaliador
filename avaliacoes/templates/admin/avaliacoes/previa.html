@@ -1,0 +1,69 @@
+{% extends "admin/avaliacoes/base_gestao.html" %}
+{% block corpo %}
+<style>
+  .item{border:1px solid #ddd;border-radius:8px;padding:1.1rem;background:#fff}
+  .campo{margin-bottom:1rem}
+  .campo .rot{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:#666}
+  .campo .val{font-size:1rem}
+  .campo .val.destaque{font-size:1.2rem;font-weight:600}
+  blockquote{margin:0;padding:.6rem .9rem;background:#eef4f2;border-radius:6px}
+  .aus{color:#a33}
+</style>
+
+{% if item %}
+<p>Item <code>{{ item.chave_externa }}</code> — 1 de {{ total_itens }}.
+  <a class="button" href="?">Sortear outro</a></p>
+
+<h2>Como o avaliador verá</h2>
+<div class="item">
+  {% for campo in campos %}
+  <div class="campo">
+    <div class="rot">{{ campo.rotulo }}</div>
+    {% if campo.tipo == "citacao" %}<blockquote>{{ campo.valor|safe }}</blockquote>
+    {% elif campo.tipo == "lista" %}<ul class="val">{% for v in campo.valor %}<li>{{ v }}</li>{% endfor %}</ul>
+    {% elif campo.tipo == "codigo" or campo.tipo == "json" %}<pre>{{ campo.valor }}</pre>
+    {% elif campo.tipo == "html" %}<div class="val">{{ campo.valor|safe }}</div>
+    {% elif campo.tipo == "destaque" %}<div class="val destaque">{{ campo.valor }}</div>
+    {% else %}<div class="val">{{ campo.valor }}</div>{% endif %}
+  </div>
+  {% empty %}<p class="aus">Nenhum campo resolveu neste item — a tela do avaliador sairia vazia.</p>{% endfor %}
+</div>
+
+<h3 style="margin-top:1.4rem">Roteiro</h3>
+<ul>
+  {% for p in perguntas %}<li>{{ p.texto }} <span style="color:#666">({{ p.get_tipo_display }})</span></li>{% endfor %}
+</ul>
+{% if rotulos %}<p>{{ rotulos|length }} rótulo(s) de problema.</p>{% endif %}
+{% else %}
+<p class="aus">Nenhum item importado ainda.</p>
+{% endif %}
+
+<h2>Diagnóstico dos campos de exibição</h2>
+{% if diagnostico.sem_campos %}
+  <p class="aus">Nenhum campo definido — o avaliador não veria conteúdo algum.</p>
+{% else %}
+<table>
+  <tr><th>Chave</th><th>Rótulo</th><th>Tipo</th><th>Presente em</th></tr>
+  {% for c in diagnostico.campos %}
+  <tr>
+    <td><code>{{ c.chave }}</code></td>
+    <td>{{ c.rotulo }}</td>
+    <td>{{ c.tipo }}{% if not c.tipo_valido %} <span class="aus">(tipo desconhecido)</span>{% endif %}</td>
+    <td class="{% if c.presentes == 0 %}aus{% endif %}">{{ c.presentes }}/{{ c.total }} ({{ c.pct }}%)</td>
+  </tr>
+  {% endfor %}
+</table>
+<p style="color:#666;font-size:.9em">Analisados {{ diagnostico.itens_analisados }} itens.
+Um campo presente em 0 itens nunca aparece na tela — quase sempre é chave errada.</p>
+{% endif %}
+
+{% if diagnostico.nao_exibidas %}
+<p><strong>Campos existentes nos dados e não exibidos:</strong>
+  {% for c in diagnostico.nao_exibidas %}<code>{{ c }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
+<p style="color:#666;font-size:.9em">Nem tudo precisa ser exibido, mas confira se algo relevante ficou de fora.</p>
+{% endif %}
+
+<p><a class="button" href="{% url 'admin:avaliacoes_pesquisa_painel' pesquisa.pk %}">Voltar ao painel</a>
+   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_change' pesquisa.pk %}">Editar campos de exibição</a>
+   {% if item %}<a class="button" href="{% url 'admin:avaliacoes_item_gabarito' item.pk %}">Definir gabarito deste item</a>{% endif %}</p>
+{% endblock %}

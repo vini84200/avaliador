@@ -1,0 +1,40 @@
+{% extends "admin/avaliacoes/assistente/base.html" %}
+{% block assistente %}
+<h2>Como o avaliador verá</h2>
+<div class="item">
+  {% for campo in campos %}
+  <div class="campo">
+    <div class="rot">{{ campo.rotulo }}</div>
+    {% if campo.tipo == "citacao" %}<blockquote>{{ campo.valor|safe }}</blockquote>
+    {% elif campo.tipo == "lista" %}<ul>{% for v in campo.valor %}<li>{{ v }}</li>{% endfor %}</ul>
+    {% elif campo.tipo == "codigo" or campo.tipo == "json" %}<pre>{{ campo.valor }}</pre>
+    {% elif campo.tipo == "destaque" %}<div class="val destaque">{{ campo.valor }}</div>
+    {% else %}<div class="val">{{ campo.valor }}</div>{% endif %}
+  </div>
+  {% empty %}<p style="color:#a33">Nenhum campo resolveu — volte à etapa de exibição.</p>{% endfor %}
+</div>
+
+<h2>Roteiro</h2>
+<ul>{% for p in perguntas %}<li><code>{{ p.codigo }}</code> — {{ p.texto }} ({{ p.tipo }})</li>{% endfor %}</ul>
+{% if rotulos %}<p>Rótulos: {% for r in rotulos %}{{ r.nome }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+
+<h2>Populações</h2>
+<table>
+  <tr><th>Nome</th><th>Formato</th><th>Registros</th></tr>
+  {% for p in populacoes %}<tr><td>{{ p.nome }}</td><td>{{ p.formato }}</td><td>{{ p.total }}</td></tr>{% endfor %}
+</table>
+
+<h2>Amostragem</h2>
+<ul>
+  <li>{{ parametros.itens_por_avaliador }} itens por avaliador</li>
+  <li>sobreposição {{ parametros.fracao_sobreposicao }} · reteste {{ parametros.fracao_reteste }}
+      · {{ parametros.itens_ouro_por_avaliador }} itens-ouro por fila</li>
+  <li>semente {{ parametros.semente }}{% if parametros.amostra %} · {{ parametros.amostra }} itens sorteados por população{% endif %}</li>
+</ul>
+
+<form method="post">{% csrf_token %}
+  <p><input type="submit" value="Criar pesquisa" class="default"></p>
+</form>
+<p class="dica">Depois de criar, faltam duas coisas antes de abrir a coleta: cadastrar os
+gabaritos dos itens-ouro e incluir os avaliadores. O painel da pesquisa mostra o que falta.</p>
+{% endblock %}

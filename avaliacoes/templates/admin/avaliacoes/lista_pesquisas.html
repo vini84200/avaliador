@@ -1,0 +1,6 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+  <li><a href="{% url 'admin:avaliacoes_assistente' %}" class="addlink">Nova pesquisa (assistente)</a></li>
+  <li><a href="{% url 'admin:avaliacoes_pesquisa_definicao' %}">Nova por JSON</a></li>
+  {{ block.super }}
+{% endblock %}
