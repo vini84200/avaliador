@@ -18,9 +18,20 @@ from django.utils.html import format_html
 from django.utils.text import slugify
 
 from . import assistente
-from .amostragem import sortear
 from .forms import CriarAvaliadoresForm, DefinicaoPesquisaForm, GabaritoForm, ImportarItensForm
-from .servicos import campos_para_exibir, diagnosticar_exibicao, resumo_itens_ouro
+from .servicos import (
+    abrir_coleta, campos_para_exibir, diagnosticar_exibicao, encerrar_coleta,
+    reabrir_coleta, resumo_itens_ouro, sortear_filas,
+)
+
+NIVEIS = {"sucesso": messages.SUCCESS, "aviso": messages.WARNING, "erro": messages.ERROR}
+
+
+def _relatar(request, pesquisa, resultado):
+    for nivel, texto in resultado:
+        prefixo = f"'{pesquisa.nome}': " if pesquisa else ""
+        messages.add_message(request, NIVEIS[nivel], prefixo + texto)
+    return not any(nivel == "erro" for nivel, _ in resultado)
 from .models import (
     Atribuicao, Item, Participacao, Pergunta, Pesquisa, Populacao,
     RascunhoPesquisa, Resposta, RespostaPergunta, RespostaRotulo, Rotulo,
@@ -93,43 +104,17 @@ class PesquisaAdmin(admin.ModelAdmin):
     @admin.action(description="Sortear filas dos avaliadores")
     def acao_sortear(self, request, queryset):
         for pesquisa in queryset:
-            if not pesquisa.participacoes.filter(ativa=True).exists():
-                self.message_user(
-                    request, f"'{pesquisa.nome}': nenhum avaliador ativo.", messages.WARNING)
-                continue
-            criadas = sortear(pesquisa)
-            self.message_user(
-                request,
-                f"'{pesquisa.nome}': {criadas} atribuições criadas (semente {pesquisa.semente}). "
-                f"Quem já tinha fila não foi alterado.",
-                messages.SUCCESS if criadas else messages.WARNING,
-            )
+            _relatar(request, pesquisa, sortear_filas(pesquisa))
 
     @admin.action(description="Abrir coleta")
     def acao_abrir(self, request, queryset):
         for pesquisa in queryset:
-            if not Atribuicao.objects.filter(participacao__pesquisa=pesquisa).exists():
-                self.message_user(
-                    request,
-                    f"'{pesquisa.nome}': sorteie as filas antes de abrir.", messages.ERROR)
-                continue
-            faltam_ouro = (
-                pesquisa.itens_ouro_por_avaliador
-                and not Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=True).exists()
-            )
-            if faltam_ouro:
-                self.message_user(
-                    request,
-                    f"'{pesquisa.nome}': aberta, mas SEM itens-ouro — não haverá controle de "
-                    f"atenção dos avaliadores.", messages.WARNING)
-            pesquisa.estado = Pesquisa.Estado.COLETA
-            pesquisa.save(update_fields=["estado"])
-            self.message_user(request, f"'{pesquisa.nome}' aberta para coleta.", messages.SUCCESS)
+            _relatar(request, pesquisa, abrir_coleta(pesquisa))
 
     @admin.action(description="Encerrar coleta")
     def acao_encerrar(self, request, queryset):
-        atualizadas = queryset.update(estado=Pesquisa.Estado.ENCERRADA)
-        self.message_user(request, f"{atualizadas} pesquisa(s) encerrada(s).", messages.SUCCESS)
+        for pesquisa in queryset:
+            _relatar(request, pesquisa, encerrar_coleta(pesquisa))
 
     # ------------------------------------------------------- telas próprias
 
@@ -172,6 +157,17 @@ class PesquisaAdmin(admin.ModelAdmin):
         quando os dados já estão contaminados.
         """
         pesquisa = get_object_or_404(Pesquisa, pk=pk)
+
+        operacoes = {
+            "sortear": sortear_filas,
+            "abrir": abrir_coleta,
+            "encerrar": encerrar_coleta,
+            "reabrir": reabrir_coleta,
+        }
+        if request.method == "POST" and request.POST.get("acao") in operacoes:
+            _relatar(request, None, operacoes[request.POST["acao"]](pesquisa))
+            return redirect("admin:avaliacoes_pesquisa_painel", pk)
+
         populacoes = list(pesquisa.populacoes.annotate(n=Count("itens")))
         n_itens = sum(p.n for p in populacoes)
         n_ouro = Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=True).count()

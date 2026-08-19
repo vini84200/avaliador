@@ -9,13 +9,37 @@
   .ok{color:#1f6f5c;font-weight:600}
   .falta{color:#a33;font-weight:600}
   .barra-acoes a{margin-right:.4rem}
+  .ciclo{border:1px solid #ddd;border-radius:6px;padding:.9rem 1rem;background:#fafafa}
+  .ciclo button{margin-right:.4rem}
+  .dica{color:#666;font-size:.9em}
 </style>
 
-<p>
-  Estado: <strong>{{ pesquisa.get_estado_display }}</strong>
-  {% if pesquisa.cega %}· <strong>análise cega</strong>{% endif %}
-  {% if pesquisa.modo_treino %}· <strong>modo calibração</strong>{% endif %}
-</p>
+<div class="ciclo">
+  <p style="margin:0 0 .6rem">
+    Estado: <strong>{{ pesquisa.get_estado_display }}</strong>
+    {% if pesquisa.cega %}· <strong>análise cega</strong>{% endif %}
+    {% if pesquisa.modo_treino %}· <strong>modo calibração</strong>{% endif %}
+  </p>
+
+  <form method="post" style="display:inline">{% csrf_token %}
+    <button type="submit" name="acao" value="sortear" class="button">Sortear filas</button>
+
+    {% if pesquisa.estado == "coleta" %}
+      <button type="submit" name="acao" value="encerrar" class="button"
+              onclick="return confirm('Encerrar a coleta? Os avaliadores não poderão mais responder.')">
+        Encerrar coleta</button>
+    {% elif pesquisa.estado == "encerrada" %}
+      <button type="submit" name="acao" value="reabrir" class="button">Reabrir coleta</button>
+    {% else %}
+      <button type="submit" name="acao" value="abrir" class="default">Abrir coleta</button>
+    {% endif %}
+  </form>
+
+  {% if pesquisa.estado == "rascunho" and not pronta %}
+    <p class="dica" style="margin:.5rem 0 0">Abrir agora é possível, mas a lista abaixo mostra o
+    que ainda falta — e as omissões só aparecem depois, com os dados já coletados.</p>
+  {% endif %}
+</div>
 
 <div class="cartoes">
   <div class="cartao"><div class="r">Populações</div><div class="n">{{ populacoes|length }}</div></div>
@@ -25,14 +49,14 @@
   <div class="cartao"><div class="r">Atribuições</div><div class="n">{{ n_atribuicoes }}</div></div>
 </div>
 
-<h2>Antes de abrir a coleta</h2>
+<h2 style="margin-top:1.6rem">Antes de abrir a coleta</h2>
 <ul class="lista">
 {% for titulo, ok, dica, _ in verificacoes %}
   <li><span class="{% if ok %}ok{% else %}falta{% endif %}">{% if ok %}✓{% else %}✗{% endif %}</span>
       {{ titulo }}{% if not ok %} — <span style="color:#666">{{ dica }}</span>{% endif %}</li>
 {% endfor %}
 </ul>
-{% if pronta %}<p class="ok">Tudo pronto. Abra a coleta pela ação na listagem de pesquisas.</p>{% endif %}
+{% if pronta %}<p class="ok">Tudo pronto para abrir a coleta.</p>{% endif %}
 
 <h2>Populações</h2>
 <table>

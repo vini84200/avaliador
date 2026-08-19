@@ -261,3 +261,63 @@ def resumo_itens_ouro(pesquisa):
             f"erro, mas não ensinam o critério.")
     return {"itens": detalhados, "contagem": contagem, "total": len(itens),
             "alvo": alvo, "avisos": avisos}
+
+
+# Operações de ciclo de vida da pesquisa. Vivem aqui porque são acionáveis de
+# dois lugares — o painel da pesquisa e as ações em lote da listagem — e uma
+# regra que valesse só em um dos caminhos seria pior que não existir.
+
+def sortear_filas(pesquisa):
+    """Monta as filas. Devolve [(nível, mensagem)]."""
+    from .amostragem import sortear
+
+    if not pesquisa.participacoes.filter(ativa=True).exists():
+        return [("erro", "Nenhum avaliador ativo — inclua avaliadores antes de sortear.")]
+    criadas = sortear(pesquisa)
+    if not criadas:
+        return [("aviso", "Nada a sortear: todos os avaliadores já têm fila.")]
+    return [("sucesso",
+             f"{criadas} atribuições criadas (semente {pesquisa.semente}). "
+             f"Quem já tinha fila não foi alterado.")]
+
+
+def abrir_coleta(pesquisa):
+    """Abre a pesquisa, recusando o que impediria a coleta de valer."""
+    from .models import Atribuicao, Item
+
+    if not pesquisa.perguntas.exists():
+        return [("erro", "A pesquisa não tem roteiro — defina ao menos uma pergunta.")]
+    if not Atribuicao.objects.filter(participacao__pesquisa=pesquisa).exists():
+        return [("erro", "Sorteie as filas antes de abrir a coleta.")]
+
+    mensagens = []
+    faltam_ouro = (
+        pesquisa.itens_ouro_por_avaliador
+        and not Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=True).exists()
+    )
+    if faltam_ouro:
+        # Aviso, não impedimento: há estudos legítimos sem controle de atenção
+        # (painel pequeno de especialistas conhecidos), mas quem abre assim
+        # precisa saber que abriu.
+        mensagens.append(("aviso",
+                          "Aberta SEM itens-ouro — não haverá controle de atenção dos avaliadores."))
+    pesquisa.estado = pesquisa.Estado.COLETA
+    pesquisa.save(update_fields=["estado"])
+    mensagens.append(("sucesso", "Coleta aberta. Os avaliadores já podem começar."))
+    return mensagens
+
+
+def encerrar_coleta(pesquisa):
+    pesquisa.estado = pesquisa.Estado.ENCERRADA
+    pesquisa.save(update_fields=["estado"])
+    return [("sucesso",
+             "Coleta encerrada. Aplique os critérios de exclusão e faça a leitura cega "
+             "antes de revelar as populações.")]
+
+
+def reabrir_coleta(pesquisa):
+    """Volta ao estado de coleta. As respostas já enviadas são preservadas —
+    encerrar por engano não pode custar o trabalho dos avaliadores."""
+    pesquisa.estado = pesquisa.Estado.COLETA
+    pesquisa.save(update_fields=["estado"])
+    return [("aviso", "Coleta reaberta. As respostas já enviadas foram preservadas.")]

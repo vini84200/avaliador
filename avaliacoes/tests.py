@@ -482,6 +482,54 @@ class TestesGestaoPelaInterface(BaseComPesquisa):
         # A senha aparece uma única vez, na resposta.
         self.assertIn("novo1", resposta.content.decode())
 
+    def test_ciclo_de_vida_pelos_botoes_do_painel(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save()
+        url = f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/painel/"
+
+        # Abrir antes de sortear é recusado.
+        cliente.post(url, {"acao": "abrir"}, follow=True)
+        self.pesquisa.refresh_from_db()
+        self.assertEqual(self.pesquisa.estado, Pesquisa.Estado.RASCUNHO)
+
+        cliente.post(url, {"acao": "sortear"}, follow=True)
+        self.assertTrue(Atribuicao.objects.filter(participacao__pesquisa=self.pesquisa).exists())
+
+        cliente.post(url, {"acao": "abrir"}, follow=True)
+        self.pesquisa.refresh_from_db()
+        self.assertEqual(self.pesquisa.estado, Pesquisa.Estado.COLETA)
+
+        cliente.post(url, {"acao": "encerrar"}, follow=True)
+        self.pesquisa.refresh_from_db()
+        self.assertEqual(self.pesquisa.estado, Pesquisa.Estado.ENCERRADA)
+
+        cliente.post(url, {"acao": "reabrir"}, follow=True)
+        self.pesquisa.refresh_from_db()
+        self.assertEqual(self.pesquisa.estado, Pesquisa.Estado.COLETA)
+
+    def test_reabrir_preserva_as_respostas(self):
+        self.montar()
+        _, cliente = self._pesquisador()
+        sortear(self.pesquisa)
+        atribuicao = self.participacoes[0].atribuicoes.first()
+        Resposta.objects.create(atribuicao=atribuicao).marcar_enviada()
+        url = f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/painel/"
+
+        cliente.post(url, {"acao": "encerrar"}, follow=True)
+        cliente.post(url, {"acao": "reabrir"}, follow=True)
+        self.assertEqual(
+            Resposta.objects.filter(atribuicao__participacao__pesquisa=self.pesquisa,
+                                    enviada_em__isnull=False).count(), 1)
+
+    def test_sortear_sem_avaliadores_e_recusado(self):
+        self.montar(n_avaliadores=0)
+        _, cliente = self._pesquisador()
+        cliente.post(f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/painel/",
+                     {"acao": "sortear"}, follow=True)
+        self.assertFalse(Atribuicao.objects.filter(participacao__pesquisa=self.pesquisa).exists())
+
     def test_acao_sortear_e_abrir_pela_interface(self):
         self.montar()
         _, cliente = self._pesquisador()
