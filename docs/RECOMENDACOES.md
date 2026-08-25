@@ -443,8 +443,12 @@ exportação na fase cega). Cada uma carrega o enunciado e o porquê.
 texto para inspeção automatizada, com as regras **antes** do log — quem lê o log
 primeiro já forma juízo antes de saber o que procurar.
 
-**Ancoragem externa** por OpenTimestamps, com comandos `ancorar_auditoria` e
-`atualizar_ancoras`.
+**Ancoragem externa** por OpenTimestamps, **automática**: um serviço de fundo
+(`ancoragem_automatica`, exposto no compose como o serviço `ancoragem`) carimba
+periodicamente toda pesquisa com eventos pendentes e promove as âncoras
+assim que confirmadas — nenhuma ação do pesquisador é necessária. Os comandos
+`ancorar_auditoria` e `atualizar_ancoras` continuam disponíveis para forçar o
+carimbo de uma pesquisa específica sem esperar a rodada automática.
 
 ### O limite, declarado
 

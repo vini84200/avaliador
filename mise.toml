@@ -38,5 +38,9 @@ description = "Ensaia o lançamento sem alterar nada (dry-run)"
 run = "npx release-it --dry-run"
 
 [tasks.ancorar]
-description = "Carimba a ponta da cadeia de auditoria de uma pesquisa (slug como argumento)"
+description = "Carimba AGORA a ponta de uma pesquisa (slug como argumento), sem esperar a rodada automática"
 run = "docker compose exec web python manage.py ancorar_auditoria"
+
+[tasks.auditoria-logs]
+description = "Acompanha o serviço que ancora e confirma a cadeia de auditoria automaticamente"
+run = "docker compose logs -f ancoragem"

@@ -2527,3 +2527,121 @@ class TestesPainelUX(BaseComPesquisa):
         for estilo in re.findall(r"<style>(.*?)</style>", corpo, re.S):
             self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,6}", estilo), [],
                              "o painel tem cor fixa — não acompanharia o tema escuro")
+
+
+class TestesAncoragemAutomatica(BaseComPesquisa):
+    """A obtenção do carimbo de tempo não pode depender de alguém lembrar de rodar um comando."""
+
+    def _rodar(self, intervalo=0):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        saida, erro = StringIO(), StringIO()
+        call_command("ancoragem_automatica", intervalo=intervalo, stdout=saida, stderr=erro)
+        return saida.getvalue(), erro.getvalue()
+
+    def test_pesquisa_sem_eventos_nao_e_tocada(self):
+        from .models import AncoraAuditoria
+
+        self.montar()
+        self._rodar()
+        self.assertFalse(AncoraAuditoria.objects.filter(pesquisa=self.pesquisa).exists())
+
+    def test_pesquisa_com_eventos_e_ancorada_automaticamente(self):
+        from unittest.mock import patch
+
+        from . import auditoria
+        from .models import AncoraAuditoria
+
+        self.montar()
+        auditoria.registrar(self.pesquisa, "coleta_aberta")
+
+        # Simula um calendário fora do ar sem depender de rede real: o que
+        # importa aqui é que o comando TENTOU ancorar sozinho, não o resultado
+        # da tentativa (isso já é coberto em TestesAncoragem).
+        with patch.object(auditoria, "_carimbar", side_effect=RuntimeError("rede indisponível")):
+            saida, _erro = self._rodar()
+
+        ancora = AncoraAuditoria.objects.get(pesquisa=self.pesquisa)
+        self.assertEqual(ancora.estado, AncoraAuditoria.Estado.FALHOU)
+        self.assertIn(self.pesquisa.slug, saida)
+
+    def test_nao_reancora_a_mesma_ponta(self):
+        """A ponta já coberta não gera nova tentativa — nem de rede, nem de linha no banco."""
+        from unittest.mock import patch
+
+        from . import auditoria
+        from .models import AncoraAuditoria
+
+        self.montar()
+        evento = auditoria.registrar(self.pesquisa, "coleta_aberta")
+        AncoraAuditoria.objects.create(
+            pesquisa=self.pesquisa, sequencia_ancorada=evento.sequencia,
+            hash_ancorado=evento.hash, estado=AncoraAuditoria.Estado.CONFIRMADA)
+
+        with patch.object(auditoria, "_carimbar") as carimbar:
+            self._rodar()
+            carimbar.assert_not_called()
+        self.assertEqual(AncoraAuditoria.objects.filter(pesquisa=self.pesquisa).count(), 1)
+
+    def test_promove_ancoras_pendentes_automaticamente(self):
+        from opentimestamps.core.notary import BitcoinBlockHeaderAttestation
+        from opentimestamps.core.op import OpSHA256
+        from opentimestamps.core.serialize import BytesSerializationContext
+        from opentimestamps.core.timestamp import DetachedTimestampFile, Timestamp
+
+        from . import auditoria
+        from .models import AncoraAuditoria
+
+        self.montar()
+        evento = auditoria.registrar(self.pesquisa, "coleta_aberta")
+
+        marca = Timestamp(bytes.fromhex(evento.hash))
+        marca.attestations.add(BitcoinBlockHeaderAttestation(800000))
+        contexto = BytesSerializationContext()
+        DetachedTimestampFile(OpSHA256(), marca).serialize(contexto)
+
+        ancora = AncoraAuditoria.objects.create(
+            pesquisa=self.pesquisa, sequencia_ancorada=evento.sequencia,
+            hash_ancorado=evento.hash, prova=contexto.getbytes(),
+            estado=AncoraAuditoria.Estado.PENDENTE)
+
+        self._rodar()
+        ancora.refresh_from_db()
+        self.assertEqual(ancora.estado, AncoraAuditoria.Estado.CONFIRMADA)
+
+    def test_uma_falha_isolada_nao_impede_as_demais_pesquisas(self):
+        # A ordem em que as pesquisas são varridas não é garantida, então a
+        # falha simulada é amarrada ao hash da PONTA de `self.pesquisa`, não à
+        # ordem de chamada — senão o teste ficaria dependente de um detalhe
+        # irrelevante do queryset.
+        from unittest.mock import patch
+
+        from . import auditoria
+        from .models import AncoraAuditoria, Pesquisa
+
+        self.montar()
+        evento = auditoria.registrar(self.pesquisa, "coleta_aberta")
+        outra = Pesquisa.objects.create(nome="Outra", slug="outra-auditoria")
+        auditoria.registrar(outra, "coleta_aberta")
+        hash_que_falha = evento.hash
+
+        def _falha_so_para_uma(hash_hex, calendarios, tempo_limite):
+            if hash_hex == hash_que_falha:
+                raise RuntimeError("falha simulada")
+            return b"prova-falsa"
+
+        with patch.object(auditoria, "_carimbar", side_effect=_falha_so_para_uma):
+            self._rodar()
+
+        self.assertEqual(AncoraAuditoria.objects.filter(pesquisa=self.pesquisa,
+                         estado=AncoraAuditoria.Estado.FALHOU).count(), 1)
+        self.assertEqual(AncoraAuditoria.objects.filter(pesquisa=outra,
+                         estado=AncoraAuditoria.Estado.PENDENTE).count(), 1)
+
+    def test_intervalo_zero_roda_uma_vez_e_sai(self):
+        # Regressão de laço infinito: se o comando não respeitasse
+        # `intervalo=0`, este teste travaria a suíte inteira.
+        self.montar()
+        self._rodar(intervalo=0)

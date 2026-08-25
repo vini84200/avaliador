@@ -505,7 +505,7 @@ carrega o hash do anterior. Alterar um registro antigo invalida todos os
 posteriores, e a verificação aponta o elo exato.
 
 A tela `/p/<slug>/auditoria/` mostra a integridade da cadeia, as âncoras, o
-resultado de doze verificações automáticas e o log completo. Dali saem:
+resultado de treze verificações automáticas e o log completo. Dali saem:
 
 - **Exportar JSON** — registro completo, suficiente para conferência independente
 - **Registro para inspeção** — texto com as regras no topo, depois o resultado
@@ -521,20 +521,30 @@ reescrever qual versão produziu um registro sem quebrar a cadeia.
 registrado na cadeia, e é revelada no desbloqueio. Isso impede sortear, olhar o
 resultado e sortear de novo até a alocação agradar.
 
-**Ancore a ponta da cadeia.** Este é o passo que transforma o registro em prova:
+**A ancoragem é automática.** O `compose.yaml` sobe um serviço próprio,
+`ancoragem`, que carimba a ponta de toda pesquisa com eventos ainda não
+ancorados e promove as pendentes assim que o Bitcoin as atesta — por padrão a
+cada 30 minutos (`AUDITORIA_INTERVALO_ANCORAGEM`, no `.env`). Nenhuma ação do
+pesquisador é necessária, e carimbar depende de rede, então isso não acontece
+atrás de uma requisição HTTP: falhar não pode custar tempo de resposta nem
+travar o painel.
 
 ```bash
-docker compose exec web python manage.py ancorar_auditoria minha-pesquisa
-docker compose exec web python manage.py atualizar_ancoras
+mise run auditoria-logs                 # acompanhar o que o serviço está fazendo
+mise run ancorar minha-pesquisa         # forçar o carimbo agora, sem esperar a rodada
 ```
 
 O carimbo nasce pendente e só vira atestação no Bitcoin algumas horas depois —
-daí os dois comandos. Anote também o hash da ponta no caderno do experimento:
-custa nada e não depende de rede.
+por isso a rodada automática também confere as pendentes, não só cria novas.
+Anote também o hash da ponta no caderno do experimento: custa nada e não
+depende de rede.
 
 **Sem âncora, o registro é de boa-fé, não prova.** A cadeia vive no mesmo banco
 que os dados: quem tem acesso de escrita reescreve um evento e recalcula tudo.
-É a âncora externa — que você não controla — que fixa o estado no tempo.
+É a âncora externa — que você não controla — que fixa o estado no tempo. Se o
+serviço `ancoragem` estiver fora do ar por muito tempo (sem rede, por exemplo),
+a tela de auditoria mostra isso e continua funcionando — só a ancoragem fica
+pendente até a próxima rodada com sucesso.
 
 ### Desbloqueio
 
@@ -686,8 +696,9 @@ análise segundo o protocolo original **e** segundo o alterado.
 | `criar_avaliadores <slug> nome...` | Cria contas e participações |
 | `criar_pesquisador <nome>...` | Cria conta com acesso à gestão |
 | `sortear_filas <slug> [--substituir]` | Monta as filas |
-| `ancorar_auditoria <slug>` | Carimba a ponta da cadeia num serviço externo de tempo |
-| `atualizar_ancoras [slug]` | Promove âncoras pendentes a confirmadas |
+| `ancoragem_automatica [--intervalo N]` | Roda em loop: ancora toda pesquisa pendente e promove confirmações. É o serviço `ancoragem` do compose — normalmente não se chama à mão |
+| `ancorar_auditoria <slug>` | Carimba a ponta de UMA pesquisa agora, sem esperar a rodada automática |
+| `atualizar_ancoras [slug]` | Promove âncoras pendentes a confirmadas, para uma pesquisa ou para todas |
 | `analisar_pesquisa <slug>` | Análise no terminal |
 | `importar_extracao` | Integração de ontologia (aplicação opcional) |
 | `criar_treino <slug> --execucao ...` | Idem, para calibração |

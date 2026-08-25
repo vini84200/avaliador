@@ -644,7 +644,8 @@ def ancorar(pesquisa, usuario=None, calendarios=CALENDARIOS, tempo_limite=15):
     }, usuario)
     return [("sucesso",
              f"Ponta da cadeia carimbada até o evento #{ultimo.sequencia}. A prova fica "
-             f"pendente até a confirmação no Bitcoin — rode 'atualizar_ancoras' depois.")]
+             f"pendente até a confirmação no Bitcoin — o serviço de ancoragem confere isso "
+             f"sozinho nas próximas rodadas.")]
 
 
 def _carimbar(hash_hex, calendarios, tempo_limite):

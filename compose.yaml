@@ -40,5 +40,25 @@ services:
       db:
         condition: service_healthy
 
+  ancoragem:
+    # Carimba a ponta da cadeia de auditoria automaticamente e promove âncoras
+    # pendentes assim que o Bitcoin as atesta. Roda como serviço à parte, não
+    # atrás de uma requisição HTTP: carimbar depende de rede, e nenhuma ação do
+    # pesquisador deveria ficar esperando por ela.
+    build: .
+    command: python manage.py ancoragem_automatica --intervalo ${AUDITORIA_INTERVALO_ANCORAGEM:-1800}
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-avaliador}
+      POSTGRES_USER: ${POSTGRES_USER:-avaliador}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-avaliador}
+      POSTGRES_HOST: db
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-troque-esta-chave-em-producao}
+      INTEGRACAO_ONTOLOGIA: ${INTEGRACAO_ONTOLOGIA:-1}
+      TZ: America/Sao_Paulo
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+
 volumes:
   dados_postgres:

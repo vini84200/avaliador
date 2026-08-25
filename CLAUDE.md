@@ -246,6 +246,15 @@ not implementation details to refactor away:
   anyone with write access can rewrite an event and recompute the chain. What
   makes it proof is the external anchor (OpenTimestamps). Say so in any
   user-facing text; the LLM report already does. Never claim more.
+- **Anchoring is automatic, and it must never block a request.** The `ancoragem`
+  compose service runs `manage.py ancoragem_automatica` in a loop (default
+  every 1800s, `AUDITORIA_INTERVALO_ANCORAGEM`), anchoring every study with
+  unanchored chain events and promoting pending anchors. `auditoria.ancorar()`
+  never raises — network/calendar failures are caught and recorded as a
+  `FALHOU` anchor, never bubbled up. Do not call `auditoria.ancorar()` from a
+  request/response path (views, admin actions); it is a network round-trip and
+  belongs only in the background command. `mise run ancorar <slug>` remains for
+  forcing an immediate anchor on demand.
 - **Every audit event records the code version that produced it**
   (`EventoAuditoria.versao_codigo`, from `pyproject.toml` plus `git describe`
   when the repo is present, including `-dirty`). It is **inside the hash**, so
