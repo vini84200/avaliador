@@ -116,6 +116,7 @@ class PesquisaAdmin(admin.ModelAdmin):
             "fields": ["itens_por_avaliador", "fracao_sobreposicao", "fracao_reteste",
                        "itens_ouro_por_avaliador", "semente"],
         }),
+        ("Desfecho", {"fields": ["pergunta_primaria"]}),
         ("Cegamento", {"fields": ["cega_dupla", "conclusoes_cegas", "desbloqueada_em",
                                   "semente_compromisso", "semente_revelada_em"]}),
         ("Encadeamento", {"fields": ["modo_treino", "treino", "requer"]}),
@@ -129,7 +130,7 @@ class PesquisaAdmin(admin.ModelAdmin):
     CAMPOS_TRAVAVEIS = [
         "campos_exibicao", "itens_por_avaliador", "fracao_sobreposicao",
         "fracao_reteste", "itens_ouro_por_avaliador", "semente", "cega_dupla",
-        "modo_treino", "estado",
+        "modo_treino", "estado", "pergunta_primaria",
     ]
 
     def get_readonly_fields(self, request, obj=None):
@@ -267,6 +268,7 @@ class PesquisaAdmin(admin.ModelAdmin):
             pesquisa.itens_por_avaliador * n_avaliadores // n_populacoes
         )
         tabela_poder = estatistica.tabela_de_poder(julgamentos_por_populacao)
+        custo_comparacoes = estatistica.custo_das_comparacoes(len(populacoes))
 
         verificacoes = [
             ("Roteiro definido", pesquisa.perguntas.exists(),
@@ -303,6 +305,7 @@ class PesquisaAdmin(admin.ModelAdmin):
             "protocolo_versoes": pesquisa.protocolo_versoes or [],
             "protocolo_diferencas": diferencas_protocolo(pesquisa),
             "tabela_poder": tabela_poder,
+            "custo_comparacoes": custo_comparacoes,
             "julgamentos_por_populacao": julgamentos_por_populacao,
         })
 

@@ -29,6 +29,10 @@ from .models import (
 # esperando outra coisa vem depois, e o que já acabou vai para o fim.
 ORDEM_SITUACAO = {"disponivel": 0, "bloqueada": 1, "concluida": 2, "encerrada": 3}
 
+# A cada quantos itens sugerir uma pausa. Trinta é o meio de uma fila típica de
+# sessenta, que o protocolo recomenda dividir em duas sessões.
+BLOCO_DE_PAUSA = 30
+
 
 @login_required
 def painel(request):
@@ -164,8 +168,17 @@ def avaliar(request, slug):
             messages.error(request, erro)
 
     feitas, total = participacao.progresso()
+    # Lembrete de pausa. 40 a 60 segundos por item é realista para julgamento
+    # com leitura de contexto, então uma fila de 60 passa de 40 minutos — a
+    # plataforma mede a fadiga depois, mas preveni-la é melhor que constatá-la.
+    # Não há sessão modelada no banco de propósito: o lembrete resolve sem
+    # inventar estado que ninguém pediu.
+    lembrar_pausa = feitas and total > BLOCO_DE_PAUSA and feitas % BLOCO_DE_PAUSA == 0
+
     return render(request, "avaliacoes/avaliar.html", {
         "pesquisa": pesquisa,
+        "lembrar_pausa": lembrar_pausa,
+        "bloco_de_pausa": BLOCO_DE_PAUSA,
         "atribuicao": atribuicao,
         "campos": _campos_para_exibir(pesquisa, atribuicao.item),
         "perguntas": perguntas,

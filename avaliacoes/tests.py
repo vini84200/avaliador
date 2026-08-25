@@ -2029,3 +2029,68 @@ class TestesRelatorioDeAuditoria(BaseComPesquisa):
         cliente.login(username="aval0", password="senha-de-teste-123")
         resposta = cliente.get(f"/p/{self.pesquisa.slug}/auditoria/")
         self.assertNotEqual(resposta.status_code, 200)
+
+
+class TestesRecomendacoesRestantes(BaseComPesquisa):
+    """Desfecho primário, aviso de comparações, pausa e fadiga por metade."""
+
+    def test_desfecho_primario_rotula_as_demais_como_secundarias(self):
+        from .analise import montar_analise
+
+        self.montar()
+        segunda = Pergunta.objects.create(
+            pesquisa=self.pesquisa, codigo="util", texto="É útil?",
+            tipo=Pergunta.Tipo.ESCALA, opcoes={"minimo": 1, "maximo": 5}, ordem=2)
+        self.pesquisa.pergunta_primaria = self.pergunta
+        self.pesquisa.save(update_fields=["pergunta_primaria"])
+
+        blocos = {b["pergunta"].codigo: b for b in montar_analise(self.pesquisa)["perguntas"]}
+        self.assertTrue(blocos["nota"]["e_primaria"])
+        self.assertFalse(blocos[segunda.codigo]["e_primaria"])
+
+    def test_custo_das_comparacoes_cresce_com_as_populacoes(self):
+        # Com 4 populações são 6 pares, e um p bruto de 0,01 deixa de ser
+        # significante depois de Holm sem nada nos dados ter mudado.
+        tres = estatistica.custo_das_comparacoes(3)
+        quatro = estatistica.custo_das_comparacoes(4)
+        self.assertEqual(tres["pares"], 3)
+        self.assertEqual(quatro["pares"], 6)
+        self.assertFalse(tres["preocupante"])
+        self.assertTrue(quatro["preocupante"])
+        self.assertGreater(quatro["p_ajustado"], 0.05)
+
+    def test_lembrete_de_pausa_aparece_no_bloco_certo(self):
+        from .views import BLOCO_DE_PAUSA
+
+        self.montar(n_avaliadores=1, itens_por_avaliador=BLOCO_DE_PAUSA * 2,
+                    itens_por_populacao=60, fracao_reteste=0, itens_ouro_por_avaliador=0)
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+
+        url = f"/p/{self.pesquisa.slug}/avaliar/"
+        for indice in range(BLOCO_DE_PAUSA + 1):
+            corpo = cliente.get(url).content.decode()
+            if indice == BLOCO_DE_PAUSA:
+                self.assertIn("Considere uma pausa", corpo)
+            else:
+                self.assertNotIn("Considere uma pausa", corpo)
+            cliente.post(url, {f"pergunta_{self.pergunta.id}": "4"})
+
+    def test_qualidade_do_avaliador_separa_inicio_e_fim_da_fila(self):
+        from .analise import qualidade_dos_avaliadores
+
+        self.montar(n_avaliadores=1, itens_por_avaliador=8, fracao_reteste=0)
+        sortear(self.pesquisa)
+        for atribuicao in self.participacoes[0].atribuicoes.all():
+            resposta = Resposta.objects.create(atribuicao=atribuicao)
+            RespostaPergunta.objects.create(
+                resposta=resposta, pergunta=self.pergunta, valor=4)
+            resposta.marcar_enviada()
+
+        metades = qualidade_dos_avaliadores(self.pesquisa)[0]["metades"]
+        self.assertIsNotNone(metades)
+        self.assertIn("inicio", metades)
+        self.assertIn("fim", metades)
+        self.assertGreater(metades["inicio"]["n"], 0)
+        self.assertGreater(metades["fim"]["n"], 0)

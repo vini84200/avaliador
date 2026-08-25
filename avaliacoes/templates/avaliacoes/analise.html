@@ -55,7 +55,14 @@ avaliador julga dezenas de itens. A conclusão de um estudo publicável sai do m
 misto do script, rodado sobre o CSV.</p>
 
 {% for bloco in perguntas %}
-<h2>{{ bloco.pergunta.texto }}</h2>
+<h2>{{ bloco.pergunta.texto }}
+  {% if bloco.e_primaria %}<span class="sub">— desfecho primário</span>
+  {% elif pesquisa.pergunta_primaria_id %}<span class="sub">— secundário</span>{% endif %}
+</h2>
+{% if not bloco.e_primaria and pesquisa.pergunta_primaria_id %}
+  <p class="sub" style="margin:-.4rem 0 .6rem">Desfecho secundário: a correção de Holm ajusta
+  as comparações dentro desta pergunta, não entre perguntas. Leia como exploratório.</p>
+{% endif %}
 
 <div class="carta">
   <div class="rolagem">
@@ -248,7 +255,7 @@ misto do script, rodado sobre o CSV.</p>
 <h2>Qualidade dos avaliadores</h2>
 <div class="carta rolagem">
 <table>
-  <thead><tr><th>Avaliador</th><th>Progresso</th><th>Itens-ouro</th><th>Reteste (idêntico)</th><th>Reteste (dif. média)</th><th>Tempo mediano</th></tr></thead>
+  <thead><tr><th>Avaliador</th><th>Progresso</th><th>Itens-ouro</th><th>Reteste (idêntico)</th><th>Reteste (dif. média)</th><th>Ouro: início → fim</th><th>Tempo mediano</th></tr></thead>
   <tbody>
   {% for a in avaliadores %}
     <tr>
@@ -257,6 +264,10 @@ misto do script, rodado sobre o CSV.</p>
       <td>{% if a.ouro_taxa is not None %}{{ a.ouro_taxa }}% <span class="sub">({{ a.ouro_acertos }}/{{ a.ouro_tentativas }})</span>{% else %}—{% endif %}</td>
       <td>{% if a.reteste.n %}{{ a.reteste.taxa_identica }} <span class="sub">(n={{ a.reteste.n }})</span>{% else %}—{% endif %}</td>
       <td>{{ a.reteste.diferenca_media|default:"—" }}</td>
+      <td>{% if a.metades %}{{ a.metades.inicio.ouro_taxa|default:"—" }} →
+        {{ a.metades.fim.ouro_taxa|default:"—" }}
+        <span class="sub">({{ a.metades.inicio.tempo_mediano }}s → {{ a.metades.fim.tempo_mediano }}s)</span>
+      {% else %}—{% endif %}</td>
       <td>{{ a.tempo_mediano }}s</td>
     </tr>
   {% endfor %}

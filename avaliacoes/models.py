@@ -101,6 +101,17 @@ class Pesquisa(models.Model):
                   "antes da calibração.",
     )
 
+    pergunta_primaria = models.ForeignKey(
+        "Pergunta", null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="primaria_de",
+        help_text="O desfecho principal do estudo. A correção de Holm ajusta as comparações "
+                  "entre populações DENTRO de cada pergunta, não entre perguntas — um estudo "
+                  "com quatro perguntas ordinais faz doze testes lidos como três famílias "
+                  "separadas. Declarar qual é a principal, antes de ver os dados, é o que "
+                  "permite ler as demais como exploratórias em vez de fingir que todas eram "
+                  "confirmatórias.",
+    )
+
     cega_dupla = models.BooleanField(default=True)
     desbloqueada_em = models.DateTimeField(
         null=True, blank=True,

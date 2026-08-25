@@ -515,3 +515,24 @@ def tabela_de_poder(n_por_grupo, alfa=0.05):
          "poder": poder_aproximado(n_por_grupo, delta, alfa)}
         for delta, rotulo in DELTAS_DE_REFERENCIA
     ]
+
+
+def custo_das_comparacoes(n_populacoes, p_bruto=0.01):
+    """Quanto a correção de Holm cobra por população a mais.
+
+    Comparar k populações gera k(k-1)/2 pares, e Holm multiplica o menor p pelo
+    número de pares. Com 4 populações são 6 comparações, e um p bruto de 0,01
+    vira 0,06 — deixa de ser significante sem que nada nos dados tenha mudado.
+    É a razão de limitar a três, ou eleger uma referência e comparar as demais
+    só contra ela.
+    """
+    if not n_populacoes or n_populacoes < 2:
+        return None
+    pares = n_populacoes * (n_populacoes - 1) // 2
+    return {
+        "populacoes": n_populacoes,
+        "pares": pares,
+        "p_bruto": p_bruto,
+        "p_ajustado": round(min(1.0, pares * p_bruto), 4),
+        "preocupante": pares > 3,
+    }

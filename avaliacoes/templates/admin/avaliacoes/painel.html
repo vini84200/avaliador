@@ -96,6 +96,19 @@ que é onde o cegamento importa — e por isso ele não é exibido aqui.</p>
   {% endif %}
 </div>
 
+{% if custo_comparacoes.preocupante %}
+<div class="carta">
+  <strong>Muitas populações para comparar</strong>
+  <p style="margin:.3rem 0 0">São <strong>{{ custo_comparacoes.populacoes }}</strong> populações,
+  ou seja <strong>{{ custo_comparacoes.pares }}</strong> comparações par a par. Com esse número,
+  a correção de Holm transforma um p bruto de {{ custo_comparacoes.p_bruto }} em
+  <strong>{{ custo_comparacoes.p_ajustado }}</strong> — deixa de ser significante sem que nada
+  nos dados tenha mudado.</p>
+  <p class="dica" style="margin:.4rem 0 0">Limite a três populações, ou eleja uma referência e
+  compare as demais só contra ela. O estudo continua válido assim; é só perda de poder.</p>
+</div>
+{% endif %}
+
 <h2>Protocolo</h2>
 <div class="carta">
   {% if protocolo_versoes %}

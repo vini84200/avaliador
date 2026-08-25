@@ -178,6 +178,7 @@ def analisar_pergunta(pesquisa, pergunta, populacoes, aplicar_exclusoes=True):
 
     return {
         "pergunta": pergunta,
+        "e_primaria": pesquisa.pergunta_primaria_id == pergunta.id,
         "por_populacao": por_populacao,
         "grafico": grafico,
         "comparacao": comparacao,
@@ -269,11 +270,17 @@ def qualidade_dos_avaliadores(pesquisa):
                 if valor.pergunta.e_ordinal and valor.pergunta_id in valores_antes:
                     pares.append((valores_antes[valor.pergunta_id], valor.valor))
 
-        tempos = [
-            r.segundos_gastos
-            for r in Resposta.objects.filter(atribuicao__participacao=participacao, enviada_em__isnull=False)
-            if r.segundos_gastos is not None
-        ]
+        enviadas = list(
+            Resposta.objects.filter(atribuicao__participacao=participacao,
+                                    enviada_em__isnull=False)
+            .select_related("atribuicao")
+        )
+        tempos = [r.segundos_gastos for r in enviadas if r.segundos_gastos is not None]
+
+        # Fadiga aparece como queda entre a primeira e a segunda metade da fila.
+        # O agregado esconde isso: um avaliador atento no começo e desatento no
+        # fim tem taxa média aceitável. Os dados já existem em `Atribuicao.ordem`.
+        metades = _por_metade_da_fila(participacao, enviadas)
         saida.append({
             "participacao": participacao,
             "feitas": feitas,
@@ -283,7 +290,39 @@ def qualidade_dos_avaliadores(pesquisa):
             "ouro_taxa": round(100 * acertos / tentativas, 1) if tentativas else None,
             "reteste": estatistica.concordancia_reteste(pares),
             "tempo_mediano": round(estatistica.percentil(tempos, 0.5) or 0),
+            "metades": metades,
         })
+    return saida
+
+
+def _por_metade_da_fila(participacao, enviadas):
+    """Acerto em itens-ouro e tempo, separados por metade inicial e final."""
+    total = participacao.atribuicoes.count()
+    if total < 4 or not enviadas:
+        return None
+    corte = total / 2
+
+    saida = {}
+    for nome, filtro in (("inicio", lambda o: o <= corte), ("fim", lambda o: o > corte)):
+        respostas = [r for r in enviadas if filtro(r.atribuicao.ordem)]
+        tempos = [r.segundos_gastos for r in respostas if r.segundos_gastos is not None]
+        acertos = tentativas = 0
+        for resposta in respostas:
+            if not resposta.atribuicao.item.e_ouro:
+                continue
+            gabarito = resposta.atribuicao.item.gabarito or {}
+            for valor in resposta.valores.all():
+                esperado = gabarito.get(valor.pergunta.codigo)
+                if esperado is None:
+                    continue
+                tentativas += 1
+                if estatistica.avaliar_acerto_ouro(valor.valor, esperado):
+                    acertos += 1
+        saida[nome] = {
+            "n": len(respostas),
+            "ouro_taxa": round(100 * acertos / tentativas, 1) if tentativas else None,
+            "tempo_mediano": round(estatistica.percentil(tempos, 0.5) or 0),
+        }
     return saida
 
 

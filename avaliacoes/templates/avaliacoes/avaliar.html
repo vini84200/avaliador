@@ -32,6 +32,12 @@ textarea,input[type=text],input[type=number]{width:100%;padding:.55rem;border:1p
 {% endblock %}
 
 {% block conteudo %}
+{% if lembrar_pausa %}
+  <div class="aviso">
+    Você já respondeu {{ feitas }} itens. Considere uma pausa — julgamento cansado
+    fica mais rápido e menos criterioso, e a fila espera por você.
+  </div>
+{% endif %}
 <div style="display:flex;align-items:baseline;gap:1rem;flex-wrap:wrap">
   <h1 style="margin:0">{{ pesquisa.nome }}</h1>
   <span class="sub" style="margin:0">item {{ feitas|add:1 }} de {{ total }}</span>
