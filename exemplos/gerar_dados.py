@@ -210,7 +210,9 @@ def escrever_csv(caminho, dados):
     """
     colunas = ["id", "pergunta", "pergunta_normalizada", "resposta", "fonte", "topicos"]
     with open(caminho, "w", newline="", encoding="utf-8") as arquivo:
-        escritor = csv.DictWriter(arquivo, fieldnames=colunas)
+        # LF explícito: o dialeto padrão do csv escreve CRLF, e um arquivo com
+        # final de linha misto no repositório vira ruído em todo diff.
+        escritor = csv.DictWriter(arquivo, fieldnames=colunas, lineterminator="\n")
         escritor.writeheader()
         for registro in dados:
             linha = dict(registro)
