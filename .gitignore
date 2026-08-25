@@ -19,3 +19,7 @@ staticfiles/
 media/
 *.csv
 !exemplo*.csv
+
+# Ferramental de release (release-it). O package-lock.json É versionado, para
+# que a versão da ferramenta seja reprodutível.
+node_modules/

@@ -1,6 +1,9 @@
 [tools]
 python = "3.13"
 uv = "latest"
+# Node existe só para o release-it, que versiona e publica. O projeto em si não
+# tem JavaScript algum.
+node = "22"
 
 [tasks.instalar]
 description = "Instala as dependências localmente (fora do Docker)"
@@ -25,3 +28,11 @@ run = "docker compose exec web python manage.py shell"
 [tasks.testes]
 description = "Roda os testes (sem Docker, em SQLite)"
 run = "uv run python manage.py test avaliacoes -v 2"
+
+[tasks.lancar]
+description = "Publica uma versão (release-it): versiona, gera changelog, tag e release"
+run = "npx release-it"
+
+[tasks.lancar-ensaio]
+description = "Ensaia o lançamento sem alterar nada (dry-run)"
+run = "npx release-it --dry-run"
