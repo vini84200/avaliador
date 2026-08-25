@@ -367,7 +367,7 @@ def reabrir_coleta(pesquisa, usuario=None):
 CAMPOS_DO_PROTOCOLO = (
     "campos_exibicao", "itens_por_avaliador", "fracao_sobreposicao",
     "fracao_reteste", "itens_ouro_por_avaliador", "cega_dupla",
-    "semente_compromisso",
+    "semente_compromisso", "termo_consentimento", "checagem_cegamento",
 )
 
 
@@ -590,3 +590,34 @@ def digest_do_plano(pesquisa):
         .values_list("participacao_id", "ordem", "item_id", "tipo")
     )
     return auditoria.digest([list(linha) for linha in linhas])
+
+
+def hash_do_termo(pesquisa):
+    """Identifica o texto do termo em vigor.
+
+    O aceite guarda este hash, e não o texto inteiro: assim dá para provar a que
+    o avaliador consentiu sem duplicar o termo em cada participação. O texto
+    correspondente vive no snapshot do protocolo, que é versionado.
+    """
+    texto = (pesquisa.termo_consentimento or "").strip()
+    return auditoria.digest(texto) if texto else ""
+
+
+def registrar_consentimento(participacao, usuario=None):
+    """Grava o aceite do avaliador e o leva para a cadeia.
+
+    O campo em `Participacao` é mutável — quem tem banco preenche ou limpa sem
+    deixar rastro. O evento na cadeia é o que torna o aceite auditável.
+    """
+    from django.utils import timezone
+
+    pesquisa = participacao.pesquisa
+    with transaction.atomic():
+        participacao.consentimento_em = timezone.now()
+        participacao.consentimento_termo_hash = hash_do_termo(pesquisa)
+        participacao.save(update_fields=["consentimento_em", "consentimento_termo_hash"])
+        auditoria.registrar(pesquisa, "consentimento_registrado", {
+            "avaliador": participacao.avaliador.get_username(),
+            "termo_hash": participacao.consentimento_termo_hash,
+        }, usuario)
+    return participacao

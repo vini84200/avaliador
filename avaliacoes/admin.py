@@ -117,6 +117,12 @@ class PesquisaAdmin(admin.ModelAdmin):
                        "itens_ouro_por_avaliador", "semente"],
         }),
         ("Desfecho", {"fields": ["pergunta_primaria"]}),
+        ("Consentimento e checagens", {
+            "fields": ["termo_consentimento", "checagem_cegamento"],
+            "description": "O termo é exibido antes do primeiro item e a fila não abre sem "
+                           "o aceite, que fica registrado com data e com o hash deste texto. "
+                           "Vazio desliga a exigência.",
+        }),
         ("Cegamento", {"fields": ["cega_dupla", "conclusoes_cegas", "desbloqueada_em",
                                   "semente_compromisso", "semente_revelada_em"]}),
         ("Encadeamento", {"fields": ["modo_treino", "treino", "requer"]}),
@@ -131,6 +137,10 @@ class PesquisaAdmin(admin.ModelAdmin):
         "campos_exibicao", "itens_por_avaliador", "fracao_sobreposicao",
         "fracao_reteste", "itens_ouro_por_avaliador", "semente", "cega_dupla",
         "modo_treino", "estado", "pergunta_primaria",
+        # Mudar o texto do termo durante a coleta significa que pessoas
+        # diferentes consentiram a coisas diferentes. É admissível, mas é
+        # alteração de protocolo, com justificativa e versão nova.
+        "termo_consentimento", "checagem_cegamento",
     ]
 
     def get_readonly_fields(self, request, obj=None):

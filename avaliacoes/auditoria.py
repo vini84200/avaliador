@@ -253,6 +253,10 @@ REGRAS = [
     ("R12", INFO, "Os dados não foram exportados antes do desbloqueio.",
      "Exportar durante a fase cega é legítimo, mas tira os dados do controle da "
      "plataforma antes da leitura cega estar registrada."),
+    ("R13", ATENCAO, "Todos consentiram ao mesmo texto de termo, e ao texto em vigor.",
+     "Se o termo mudou no meio, pessoas diferentes concordaram com coisas diferentes. "
+     "Não invalida o estudo, mas precisa constar do relatório — e o comitê de ética "
+     "precisa saber a qual texto cada um consentiu."),
 ]
 
 
@@ -387,6 +391,34 @@ def avaliar_regras(pesquisa):
         "Nenhuma exportação durante a fase cega." if not cegas else
         f"{len(cegas)} exportação(ões) durante a fase cega."))
 
+    # R13 — a que texto cada um consentiu
+    from .servicos import hash_do_termo
+
+    if not pesquisa.termo_consentimento.strip():
+        vereditos.append(_veredito("R13", True, "Estudo sem termo exigido.", aplicavel=False))
+    else:
+        aceites = set(
+            pesquisa.participacoes.filter(consentimento_em__isnull=False)
+            .values_list("consentimento_termo_hash", flat=True))
+        vigente = hash_do_termo(pesquisa)
+        antigos = {h for h in aceites if h and h != vigente}
+        sem_hash = "" in aceites
+        if not aceites:
+            vereditos.append(_veredito("R13", True, "Ninguém consentiu ainda.",
+                                       aplicavel=False))
+        elif antigos:
+            vereditos.append(_veredito(
+                "R13", False,
+                f"{len(antigos) + 1} versões distintas de termo foram aceitas. Informe no "
+                f"relatório a qual texto cada avaliador consentiu."))
+        elif sem_hash:
+            vereditos.append(_veredito(
+                "R13", False,
+                "Há aceites registrados sem o texto identificado — anteriores a este "
+                "controle. Não é possível provar a que se consentiu."))
+        else:
+            vereditos.append(_veredito("R13", True, "Todos consentiram ao texto em vigor."))
+
     return vereditos
 
 
@@ -430,12 +462,25 @@ def exportar_json(pesquisa):
              "hash_anterior": e.hash_anterior, "hash": e.hash}
             for e in eventos
         ],
+        "consentimentos": [
+            {"avaliador": p.avaliador.get_username(), "em": p.consentimento_em,
+             "termo_hash": p.consentimento_termo_hash}
+            for p in pesquisa.participacoes.select_related("avaliador")
+            .filter(consentimento_em__isnull=False)
+        ],
+        "termo_hash_vigente": _hash_do_termo_vigente(pesquisa),
         "regras": avaliar_regras(pesquisa),
         "serializacao_canonica": (
             'json.dumps(valor, sort_keys=True, separators=(",", ":"), '
             'ensure_ascii=False, default=str)'
         ),
     }
+
+
+def _hash_do_termo_vigente(pesquisa):
+    from .servicos import hash_do_termo
+
+    return hash_do_termo(pesquisa) or None
 
 
 def relatorio_para_llm(pesquisa):

@@ -8,6 +8,7 @@ import json
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
+from django.utils import timezone
 
 from . import estatistica
 from .amostragem import planejar_pesquisa, sortear
@@ -2338,3 +2339,102 @@ class TestesComandoSorteia(BaseComPesquisa):
         call_command("sortear_filas", self.pesquisa.slug, stdout=saida)
         self.assertNotIn(str(self.pesquisa.semente), saida.getvalue(),
                          "o comando vazou a semente no stdout")
+
+
+class TestesConsentimentoNaCadeia(BaseComPesquisa):
+    """O aceite registra a QUE se consentiu, não só quando."""
+
+    TERMO = "Participação voluntária. Você pode desistir a qualquer momento."
+
+    def _com_termo(self, **extra):
+        self.montar(n_avaliadores=1, **extra)
+        self.pesquisa.termo_consentimento = self.TERMO
+        self.pesquisa.save(update_fields=["termo_consentimento"])
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        return cliente
+
+    def test_aceite_grava_o_hash_do_texto_e_registra_na_cadeia(self):
+        from .servicos import hash_do_termo
+
+        cliente = self._com_termo()
+        cliente.post(f"/p/{self.pesquisa.slug}/instrucoes/", {"aceito": "1"})
+
+        participacao = self.participacoes[0]
+        participacao.refresh_from_db()
+        self.assertIsNotNone(participacao.consentimento_em)
+        self.assertEqual(participacao.consentimento_termo_hash, hash_do_termo(self.pesquisa))
+
+        eventos = list(self.pesquisa.eventos.filter(tipo="consentimento_registrado"))
+        self.assertEqual(len(eventos), 1)
+        self.assertEqual(eventos[0].dados["avaliador"], "aval0")
+        self.assertEqual(eventos[0].dados["termo_hash"],
+                         participacao.consentimento_termo_hash)
+        self.assertEqual(eventos[0].ator, "aval0")
+
+    def test_recusa_nao_registra_nada(self):
+        cliente = self._com_termo()
+        cliente.post(f"/p/{self.pesquisa.slug}/instrucoes/", {})
+        self.participacoes[0].refresh_from_db()
+        self.assertIsNone(self.participacoes[0].consentimento_em)
+        self.assertFalse(self.pesquisa.eventos.filter(tipo="consentimento_registrado").exists())
+
+    def test_r13_acusa_termo_trocado_no_meio_do_estudo(self):
+        from . import auditoria
+
+        cliente = self._com_termo()
+        cliente.post(f"/p/{self.pesquisa.slug}/instrucoes/", {"aceito": "1"})
+
+        regras = {v["codigo"]: v for v in auditoria.avaliar_regras(self.pesquisa)}
+        self.assertTrue(regras["R13"]["ok"])
+
+        # O texto muda depois de alguém já ter consentido.
+        self.pesquisa.termo_consentimento = self.TERMO + "\nSeus dados serão publicados."
+        self.pesquisa.save(update_fields=["termo_consentimento"])
+
+        regras = {v["codigo"]: v for v in auditoria.avaliar_regras(self.pesquisa)}
+        self.assertFalse(regras["R13"]["ok"],
+                         "trocar o termo depois do aceite passou despercebido")
+        self.assertIn("versões distintas", regras["R13"]["detalhe"])
+
+    def test_r13_acusa_aceite_sem_texto_identificado(self):
+        # Aceites anteriores a este controle não têm hash: não dá para provar a
+        # que se consentiu, e a regra precisa dizer isso em vez de aprovar.
+        from . import auditoria
+
+        self._com_termo()
+        participacao = self.participacoes[0]
+        participacao.consentimento_em = timezone.now()
+        participacao.consentimento_termo_hash = ""
+        participacao.save(update_fields=["consentimento_em", "consentimento_termo_hash"])
+
+        regras = {v["codigo"]: v for v in auditoria.avaliar_regras(self.pesquisa)}
+        self.assertFalse(regras["R13"]["ok"])
+        self.assertIn("não é possível provar", regras["R13"]["detalhe"].lower())
+
+    def test_termo_aparece_no_formulario_e_trava_na_coleta(self):
+        from django.contrib.auth.models import Group
+
+        self.montar()
+        usuario = get_user_model().objects.create_user("pesq_termo", password="senha-de-teste-123")
+        usuario.is_staff = True
+        usuario.save()
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
+        cliente = Client()
+        cliente.login(username="pesq_termo", password="senha-de-teste-123")
+
+        corpo = cliente.get(
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/change/").content.decode()
+        self.assertIn("Consentimento e checagens", corpo,
+                      "o termo não aparece no formulário da pesquisa")
+        # Em coleta o campo fica somente-leitura: mudar o texto significa que
+        # pessoas diferentes consentiram a coisas diferentes.
+        self.assertNotIn('name="termo_consentimento"', corpo)
+
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save(update_fields=["estado"])
+        corpo = cliente.get(
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/change/").content.decode()
+        self.assertIn('name="termo_consentimento"', corpo,
+                      "em rascunho o termo precisa ser editável")

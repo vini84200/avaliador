@@ -15,7 +15,7 @@ sumarizações, recomendações.
 ## 1. Conceitos
 
 | Conceito | O que é |
-|---|---|
+| --- | --- |
 | **Pesquisa** | Um estudo comparativo. Define o roteiro, a exibição e os parâmetros de sorteio. |
 | **População** | Um dos conjuntos comparados (um sistema, um modelo, uma configuração). Recebe um código opaco — A, B, C — sorteado e não exibido. |
 | **Item** | A unidade que o avaliador julga. Conteúdo em JSON livre. |
@@ -78,7 +78,7 @@ Para dados de entrada, monte o diretório como somente-leitura no `compose.yaml`
 ## 3. Papéis de acesso
 
 | Papel | Como criar | Pode |
-|---|---|---|
+| --- | --- | --- |
 | **Coordenação** (superusuário) | `createsuperuser` ou variáveis do compose | tudo, inclusive gerir contas |
 | **Pesquisador** | `criar_pesquisador <nome>` | conduzir estudos pela interface: criar pesquisas, importar itens, incluir avaliadores, sortear filas, abrir/encerrar coleta e ler a análise |
 | **Avaliador** | pela interface, em *Avaliadores* | apenas responder sua própria fila |
@@ -102,7 +102,7 @@ Três caminhos, do mais guiado ao mais direto.
 listagem. Cinco etapas, partindo apenas dos arquivos de dados:
 
 | Etapa | O que se decide |
-|---|---|
+| --- | --- |
 | **1. Dados** | Um arquivo por população: JSON, CSV ou Parquet. Lidos na hora e guardados como rascunho |
 | **2. Exibição** | Quais campos o avaliador vê, com que rótulo, formato e em que ordem — com sugestões inferidas do conteúdo |
 | **3. Roteiro** | Perguntas e rótulos de problema, a partir de um modelo pronto ou do zero |
@@ -134,7 +134,7 @@ quando o estudo já existe e você quer ajustá-lo, ou quando os dados entram de
 Na listagem, as ações em lote:
 
 | Ação | O que faz |
-|---|---|
+| --- | --- |
 | **Sortear filas** | Monta as filas. Não altera quem já tem fila |
 | **Abrir coleta** | Recusa se não houver filas; avisa se não houver itens-ouro |
 | **Encerrar coleta** | Fecha para novas respostas |
@@ -220,7 +220,7 @@ usam a mesma camada de regras (`servicos.py`), então não podem divergir.
 ### Tipos de campo de exibição
 
 | Tipo | Uso |
-|---|---|
+| --- | --- |
 | `destaque` | Texto grande, para o objeto principal |
 | `texto` | Texto normal |
 | `citacao` | Bloco citado, com fundo próprio — aceita `<mark>` para destacar trechos |
@@ -235,7 +235,7 @@ população não tem o campo.
 ### Tipos de pergunta
 
 | Tipo | `opcoes` | Análise cabível |
-|---|---|---|
+| --- | --- | --- |
 | `escala` | `{"minimo":1,"maximo":5,"ancoras":{...}}` | ordinal — mediana, IC, Mann-Whitney, δ de Cliff, α |
 | `binaria` | — | proporção, α nominal |
 | `categorica` | `{"escolhas":[["cod","Rótulo"]]}` | distribuição, α nominal |
@@ -262,7 +262,7 @@ docker compose exec web python manage.py importar_itens minha-pesquisa \
 ```
 
 | Opção | Para que serve |
-|---|---|
+| --- | --- |
 | `--chave-externa` | Campo que identifica o registro na fonte, para rastrear de volta |
 | `--chave-equivalencia` | **Importante.** Campo que identifica o *mesmo objeto do mundo* em populações diferentes. O sorteio nunca entrega dois equivalentes ao mesmo avaliador — julgar a versão B logo após a A ancoraria a segunda nota na primeira |
 | `--campo-gabarito` | Campo com as respostas esperadas; marca o item como item-ouro |
@@ -403,10 +403,17 @@ Travar de volta sem nenhuma alteração não cria versão nova.
 
 ## 8.2 Termo de consentimento
 
-Preencha **Termo de consentimento** na pesquisa (ou na etapa 4 do assistente) para
-exigir aceite antes do primeiro item. O avaliador lê o termo junto das instruções,
-marca o aceite, e a data fica gravada em `Participacao.consentimento_em`. Enquanto
-não aceitar, a fila não abre.
+Preencha **Termo de consentimento**, no bloco *Consentimento e checagens* do
+formulário da pesquisa (ou na etapa 4 do assistente), para exigir aceite antes do
+primeiro item. O avaliador lê o termo junto das instruções, marca o aceite, e
+ficam gravados a data **e o hash do texto que ele leu** — o registro responde a
+quê, não só quando. Enquanto não aceitar, a fila não abre.
+
+Cada aceite entra na cadeia de auditoria. O texto do termo faz parte do
+protocolo: durante a coleta ele fica travado, e alterá-lo exige justificativa e
+gera versão nova, como qualquer mudança de protocolo. A regra R13 acusa quando
+avaliadores consentiram a textos diferentes — não invalida o estudo, mas precisa
+constar do relatório.
 
 Vazio desliga a exigência. Para qualquer estudo que vá a comitê de ética, porém, o
 registro do aceite costuma ser condição — e aceite não registrado equivale a aceite
@@ -451,7 +458,7 @@ como qualidade, e sim como sinal de que o instrumento precisa de revisão.
 ### Verificações obrigatórias antes de concluir
 
 | Verificação | O que fazer se falhar |
-|---|---|
+| --- | --- |
 | **Efeito de ordem** (ρ de Spearman) | Incluir posição como covariável e reportar as duas versões |
 | **Consistência entre avaliadores** | Sinais divergentes: o agregado **não** é efeito da população |
 | **Especialistas × não-especialistas** | Divergência: a conclusão vale a subamostra de especialistas |
@@ -571,7 +578,7 @@ Durante a fase cega o CSV omite os nomes reais das populações.
 Com ~100 julgamentos por população e α = 0,05 bilateral:
 
 | Efeito (δ de Cliff) | Poder aproximado |
-|---|---|
+| --- | --- |
 | grande (0,50) | > 0,99 |
 | médio (0,35) | ~0,97 |
 | pequeno (0,20) | ~0,75 |
@@ -588,7 +595,7 @@ avaliadores estão incluídos.
 ### Número de populações
 
 | Populações | Comparações | Efeito |
-|---|---|---|
+| --- | --- | --- |
 | 2 | 1 | referência |
 | 3 | 3 | perda moderada |
 | 4 | 6 | perda substancial |
@@ -673,7 +680,7 @@ análise segundo o protocolo original **e** segundo o alterado.
 ## 13. Referência de comandos
 
 | Comando | Função |
-|---|---|
+| --- | --- |
 | `criar_pesquisa <config.json>` | Cria pesquisa, roteiro e populações |
 | `importar_itens <slug> --populacao N --arquivo F` | Carrega itens (JSON/CSV) |
 | `criar_avaliadores <slug> nome...` | Cria contas e participações |
@@ -707,7 +714,7 @@ montar um dicionário JSON por item e chamar
 genérico `importar_itens`. **Nada no núcleo precisa mudar.**
 
 | Arquivo | Responsabilidade |
-|---|---|
+| --- | --- |
 | `models.py` | Estrutura de dados e controles de viés |
 | `amostragem.py` | Sorteio das filas |
 | `estatistica.py` | Adaptação para scipy/statsmodels/krippendorff — testes, efeito, concordância |

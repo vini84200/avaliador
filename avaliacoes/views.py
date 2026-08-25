@@ -18,7 +18,7 @@ from .analise import montar_analise
 from .exportacao import exportar_respostas_csv, gerar_script_analise
 from . import auditoria
 from .servicos import campos_para_exibir as _campos_para_exibir
-from .servicos import revelar_semente
+from .servicos import registrar_consentimento, revelar_semente
 from .models import (
     ChecagemCegamento, Participacao, Pergunta, Pesquisa, Resposta,
     RespostaPergunta, RespostaRotulo,
@@ -95,8 +95,7 @@ def instrucoes(request, slug):
         if not request.POST.get("aceito"):
             messages.error(request, "É preciso marcar o aceite para começar.")
         else:
-            participacao.consentimento_em = timezone.now()
-            participacao.save(update_fields=["consentimento_em"])
+            registrar_consentimento(participacao, request.user)
             return redirect("avaliar", slug=slug)
 
     return render(request, "avaliacoes/instrucoes.html", {

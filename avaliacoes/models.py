@@ -378,6 +378,12 @@ class Participacao(models.Model):
         help_text="Quando o avaliador aceitou o termo de consentimento. Vazio significa que ele "
                   "ainda não aceitou — ou que a pesquisa não exige termo.",
     )
+    consentimento_termo_hash = models.CharField(
+        max_length=64, blank=True,
+        help_text="Hash do texto do termo que este avaliador de fato leu. Guardar só a data "
+                  "responderia 'quando', não 'a quê' — e se o texto mudasse depois, o registro "
+                  "apontaria para um termo que não existe mais.",
+    )
     criada_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
