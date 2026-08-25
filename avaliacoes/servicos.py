@@ -11,6 +11,8 @@ import secrets
 from django.db import transaction
 from django.utils.text import slugify
 
+from . import auditoria
+
 from .models import Item, Pergunta, Pesquisa, Populacao, Rotulo
 
 CAMPOS_DA_PESQUISA = (
@@ -268,20 +270,31 @@ def resumo_itens_ouro(pesquisa):
 # dois lugares — o painel da pesquisa e as ações em lote da listagem — e uma
 # regra que valesse só em um dos caminhos seria pior que não existir.
 
-def sortear_filas(pesquisa):
+def sortear_filas(pesquisa, usuario=None):
     """Monta as filas. Devolve [(nível, mensagem)]."""
     from .amostragem import sortear
 
     if not pesquisa.participacoes.filter(ativa=True).exists():
         return [("erro", "Nenhum avaliador ativo — inclua avaliadores antes de sortear.")]
+
+    # O compromisso vem ANTES do sorteio: é o que impede sortear, olhar o
+    # resultado, e sortear de novo com outra semente até gostar do que saiu.
+    mensagens = list(comprometer_semente(pesquisa, usuario))
+
     criadas = sortear(pesquisa)
     if not criadas:
-        return [("aviso", "Nada a sortear: todos os avaliadores já têm fila.")]
-    return [("sucesso",
-             f"{criadas} atribuições criadas. Quem já tinha fila não foi alterado.")]
+        return mensagens + [("aviso", "Nada a sortear: todos os avaliadores já têm fila.")]
+
+    auditoria.registrar(pesquisa, "filas_sorteadas", {
+        "atribuicoes": criadas,
+        "digest_do_plano": digest_do_plano(pesquisa),
+        "digest_das_entradas": digest_das_entradas(pesquisa),
+    }, usuario)
+    return mensagens + [("sucesso",
+                         f"{criadas} atribuições criadas. Quem já tinha fila não foi alterado.")]
 
 
-def abrir_coleta(pesquisa):
+def abrir_coleta(pesquisa, usuario=None):
     """Abre a pesquisa, recusando o que impediria a coleta de valer."""
     from .models import Atribuicao, Item
 
@@ -301,30 +314,43 @@ def abrir_coleta(pesquisa):
         # precisa saber que abriu.
         mensagens.append(("aviso",
                           "Aberta SEM itens-ouro — não haverá controle de atenção dos avaliadores."))
-    pesquisa.estado = pesquisa.Estado.COLETA
-    pesquisa.save(update_fields=["estado"])
-    if not pesquisa.protocolo_versoes:
-        registrar_protocolo(pesquisa, justificativa="", usuario=None)
-        mensagens.append(("sucesso",
-                          "Protocolo registrado (versão 1) e travado. Alterá-lo agora exige "
-                          "justificativa escrita, que fica no histórico."))
+    # Estado, protocolo e evento numa transação só: uma falha no meio deixaria
+    # a coleta aberta sem protocolo registrado, que é o furo que isto fecha.
+    with transaction.atomic():
+        pesquisa.estado = pesquisa.Estado.COLETA
+        pesquisa.save(update_fields=["estado"])
+        if not pesquisa.protocolo_versoes:
+            registrar_protocolo(pesquisa, justificativa="", usuario=usuario)
+            mensagens.append(("sucesso",
+                              "Protocolo registrado (versão 1) e travado. Alterá-lo agora exige "
+                              "justificativa escrita, que fica no histórico."))
+        auditoria.registrar(pesquisa, "coleta_aberta", {
+            "versoes_de_protocolo": len(pesquisa.protocolo_versoes or []),
+        }, usuario)
     mensagens.append(("sucesso", "Coleta aberta. Os avaliadores já podem começar."))
     return mensagens
 
 
-def encerrar_coleta(pesquisa):
-    pesquisa.estado = pesquisa.Estado.ENCERRADA
-    pesquisa.save(update_fields=["estado"])
+def encerrar_coleta(pesquisa, usuario=None):
+    with transaction.atomic():
+        pesquisa.estado = pesquisa.Estado.ENCERRADA
+        pesquisa.save(update_fields=["estado"])
+        auditoria.registrar(pesquisa, "coleta_encerrada", {}, usuario)
     return [("sucesso",
              "Coleta encerrada. Aplique os critérios de exclusão e faça a leitura cega "
              "antes de revelar as populações.")]
 
 
-def reabrir_coleta(pesquisa):
+def reabrir_coleta(pesquisa, usuario=None):
     """Volta ao estado de coleta. As respostas já enviadas são preservadas —
     encerrar por engano não pode custar o trabalho dos avaliadores."""
-    pesquisa.estado = pesquisa.Estado.COLETA
-    pesquisa.save(update_fields=["estado"])
+    with transaction.atomic():
+        pesquisa.estado = pesquisa.Estado.COLETA
+        pesquisa.save(update_fields=["estado"])
+        # Reabrir depois de encerrar é legítimo, mas é o tipo de coisa que
+        # precisa aparecer no relatório: coletar mais dados depois de ver os
+        # primeiros muda o que um p-valor significa.
+        auditoria.registrar(pesquisa, "coleta_reaberta", {}, usuario)
     return [("aviso", "Coleta reaberta. As respostas já enviadas foram preservadas.")]
 
 
@@ -451,3 +477,100 @@ def diferencas_protocolo(pesquisa):
             if antes[codigo] != depois[codigo]:
                 diferencas.append(f"{bloco}: '{codigo}' foi alterado")
     return diferencas
+
+
+# Compromisso criptográfico sobre a semente do sorteio.
+#
+# O problema que isto resolve: sortear, olhar como ficou, e sortear de novo com
+# outra semente até a alocação agradar. Sem registro, essa escolha é invisível —
+# o estudo final parece ter tido uma semente só.
+#
+# A solução é o velho esquema de compromisso: publica-se `H(semente‖sal)` antes,
+# e revela-se `semente` e `sal` depois. Quem quiser confere que o hash bate. A
+# semente não pode ser trocada no meio sem quebrar o compromisso, que está na
+# cadeia desde o sorteio.
+#
+# Limite honesto: a plataforma guarda a semente o tempo todo, porque precisa
+# dela para sortear. O selo é da interface. O que a criptografia garante é a
+# imutabilidade, não o sigilo.
+
+def comprometer_semente(pesquisa, usuario=None):
+    """Sela a semente antes do primeiro sorteio. Devolve [(nível, mensagem)]."""
+    import secrets
+
+    if pesquisa.semente_compromisso:
+        return []
+
+    sal = secrets.token_hex(16)
+    compromisso = auditoria.digest({"semente": pesquisa.semente, "sal": sal})
+    pesquisa.semente_sal = sal
+    pesquisa.semente_compromisso = compromisso
+    pesquisa.save(update_fields=["semente_sal", "semente_compromisso"])
+    auditoria.registrar(pesquisa, "semente_comprometida", {
+        "compromisso": compromisso,
+        "algoritmo": "sha256 sobre {\"sal\":…,\"semente\":…} em JSON canônico",
+    }, usuario)
+    return [("sucesso",
+             f"Semente selada. O compromisso {compromisso[:12]}… fica na cadeia de "
+             f"auditoria; a semente é revelada no desbloqueio.")]
+
+
+def revelar_semente(pesquisa, usuario=None):
+    """Revela semente e sal. Chamado pelo desbloqueio, que já é irreversível."""
+    from django.utils import timezone
+
+    if not pesquisa.semente_compromisso or pesquisa.semente_revelada_em:
+        return []
+    pesquisa.semente_revelada_em = timezone.now()
+    pesquisa.save(update_fields=["semente_revelada_em"])
+    auditoria.registrar(pesquisa, "semente_revelada", {
+        "semente": pesquisa.semente,
+        "sal": pesquisa.semente_sal,
+        "compromisso": pesquisa.semente_compromisso,
+    }, usuario)
+    return [("aviso", "Semente revelada. O sorteio agora é verificável por terceiros.")]
+
+
+def conferir_compromisso_da_semente(pesquisa):
+    """A semente revelada corresponde ao compromisso registrado?
+
+    Devolve None enquanto selada — não há o que conferir antes da revelação.
+    """
+    if not pesquisa.semente_compromisso:
+        return None
+    if not pesquisa.semente_revelada_em:
+        return None
+    recomputado = auditoria.digest({"semente": pesquisa.semente, "sal": pesquisa.semente_sal})
+    return recomputado == pesquisa.semente_compromisso
+
+
+# Digests do sorteio. Sem eles, revelar a semente provaria apenas que ela não
+# mudou; com eles, um auditor recomputa o plano e compara — que é o que torna a
+# aleatorização de fato verificável.
+
+def digest_das_entradas(pesquisa):
+    """Hash do conjunto de entrada do sorteio: itens e participações."""
+    from .models import Item
+
+    return auditoria.digest({
+        "itens": sorted(
+            Item.objects.filter(populacao__pesquisa=pesquisa).values_list("id", flat=True)),
+        "participacoes": sorted(
+            pesquisa.participacoes.filter(ativa=True).values_list("id", flat=True)),
+        "itens_por_avaliador": pesquisa.itens_por_avaliador,
+        "fracao_sobreposicao": pesquisa.fracao_sobreposicao,
+        "fracao_reteste": pesquisa.fracao_reteste,
+        "itens_ouro_por_avaliador": pesquisa.itens_ouro_por_avaliador,
+    })
+
+
+def digest_do_plano(pesquisa):
+    """Hash das filas efetivamente gravadas."""
+    from .models import Atribuicao
+
+    linhas = list(
+        Atribuicao.objects.filter(participacao__pesquisa=pesquisa)
+        .order_by("participacao_id", "ordem")
+        .values_list("participacao_id", "ordem", "item_id", "tipo")
+    )
+    return auditoria.digest([list(linha) for linha in linhas])

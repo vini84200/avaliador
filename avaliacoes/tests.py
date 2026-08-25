@@ -1665,3 +1665,117 @@ class TestesChecagemDeCegamento(BaseComPesquisa):
         self.assertEqual(resumo["perceberam"], 1)
         self.assertEqual(resumo["taxa"], 50.0)
         self.assertEqual(len(resumo["relatos"]), 1)
+
+
+class TestesCadeiaDeAuditoria(BaseComPesquisa):
+    """A cadeia denuncia adulteração, e diz exatamente onde.
+
+    A propriedade que importa não é "a cadeia é inviolável" — não é, quem tem
+    escrita no banco recalcula tudo. É que uma alteração desajeitada fica
+    evidente, e que o relatório aponta o elo, para que dê para ir olhar.
+    """
+
+    def _cadeia(self):
+        from . import auditoria
+        return auditoria
+
+    def test_eventos_encadeiam_e_a_cadeia_confere(self):
+        auditoria = self._cadeia()
+        self.montar()
+
+        auditoria.registrar(self.pesquisa, "coleta_aberta", {"a": 1})
+        auditoria.registrar(self.pesquisa, "filas_sorteadas", {"criadas": 60})
+        terceiro = auditoria.registrar(self.pesquisa, "coleta_encerrada")
+
+        self.assertEqual(terceiro.sequencia, 3)
+        resultado = auditoria.verificar_cadeia(self.pesquisa)
+        self.assertTrue(resultado["integra"], resultado["problema"])
+        self.assertEqual(resultado["eventos"], 3)
+        self.assertEqual(resultado["ponta"], terceiro.hash)
+        self.assertEqual(auditoria.ponta(self.pesquisa), terceiro.hash)
+
+    def test_primeiro_evento_parte_da_genese(self):
+        auditoria = self._cadeia()
+        self.montar()
+        primeiro = auditoria.registrar(self.pesquisa, "criada")
+        self.assertEqual(primeiro.hash_anterior, auditoria.GENESE)
+
+    def test_alterar_o_conteudo_de_um_evento_e_detectado_no_elo_certo(self):
+        from .models import EventoAuditoria
+
+        auditoria = self._cadeia()
+        self.montar()
+        for i in range(5):
+            auditoria.registrar(self.pesquisa, "evento", {"i": i})
+
+        # Adultera o terceiro — o payload muda, o hash gravado não.
+        alvo = EventoAuditoria.objects.get(pesquisa=self.pesquisa, sequencia=3)
+        alvo.dados = {"i": 999}
+        alvo.save(update_fields=["dados"])
+
+        resultado = auditoria.verificar_cadeia(self.pesquisa)
+        self.assertFalse(resultado["integra"])
+        self.assertEqual(resultado["sequencia_do_problema"], 3,
+                         "a cadeia precisa apontar o elo exato que foi mexido")
+        self.assertIn("alterado", resultado["problema"])
+
+    def test_remover_um_evento_do_meio_deixa_buraco_visivel(self):
+        from .models import EventoAuditoria
+
+        auditoria = self._cadeia()
+        self.montar()
+        for i in range(5):
+            auditoria.registrar(self.pesquisa, "evento", {"i": i})
+
+        EventoAuditoria.objects.filter(pesquisa=self.pesquisa, sequencia=3).delete()
+
+        resultado = auditoria.verificar_cadeia(self.pesquisa)
+        self.assertFalse(resultado["integra"])
+        self.assertIn("sequência", resultado["problema"])
+
+    def test_reordenar_eventos_quebra_o_elo(self):
+        from .models import EventoAuditoria
+
+        auditoria = self._cadeia()
+        self.montar()
+        for i in range(4):
+            auditoria.registrar(self.pesquisa, "evento", {"i": i})
+
+        # Reescreve o hash_anterior do terceiro, como faria quem tentasse
+        # costurar a cadeia depois de remover algo.
+        alvo = EventoAuditoria.objects.get(pesquisa=self.pesquisa, sequencia=3)
+        alvo.hash_anterior = auditoria.GENESE
+        alvo.save(update_fields=["hash_anterior"])
+
+        resultado = auditoria.verificar_cadeia(self.pesquisa)
+        self.assertFalse(resultado["integra"])
+        self.assertEqual(resultado["sequencia_do_problema"], 3)
+
+    def test_cadeia_vazia_e_integra(self):
+        # Uma pesquisa sem eventos não está corrompida — só não tem histórico.
+        auditoria = self._cadeia()
+        self.montar()
+        resultado = auditoria.verificar_cadeia(self.pesquisa)
+        self.assertTrue(resultado["integra"])
+        self.assertEqual(resultado["eventos"], 0)
+
+    def test_serializacao_canonica_e_estavel(self):
+        """A verificação depende de reproduzir os bytes; a ordem das chaves não pode contar."""
+        auditoria = self._cadeia()
+        self.assertEqual(
+            auditoria.canonicalizar({"b": 1, "a": [3, 2]}),
+            auditoria.canonicalizar({"a": [3, 2], "b": 1}),
+        )
+        # Acentuação não é escapada — o relatório precisa ficar legível.
+        self.assertIn("ã", auditoria.canonicalizar({"x": "não"}))
+
+    def test_ator_e_guardado_como_texto(self):
+        # Apagar a conta de quem decidiu não pode apagar o registro da decisão.
+        auditoria = self._cadeia()
+        self.montar()
+        usuario = get_user_model().objects.create_user("quem_decidiu", password="x")
+        evento = auditoria.registrar(self.pesquisa, "decisao", {}, usuario=usuario)
+        usuario.delete()
+        evento.refresh_from_db()
+        self.assertEqual(evento.ator, "quem_decidiu")
+        self.assertTrue(auditoria.verificar_cadeia(self.pesquisa)["integra"])

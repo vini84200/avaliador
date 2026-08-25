@@ -525,6 +525,37 @@ class ChecagemCegamento(models.Model):
         return f"checagem de {self.participacao.avaliador}"
 
 
+class EventoAuditoria(models.Model):
+    """Um elo da cadeia de auditoria de uma pesquisa.
+
+    Cada evento carrega o hash do anterior, então alterar um registro antigo
+    invalida todos os posteriores. Ver `avaliacoes/auditoria.py` para o que essa
+    propriedade garante — e, principalmente, para o que ela não garante sem
+    ancoragem externa.
+
+    O ator é guardado como texto, e não como chave estrangeira: apagar a conta
+    de quem tomou a decisão não pode apagar o registro de que ela foi tomada.
+    """
+
+    pesquisa = models.ForeignKey("Pesquisa", related_name="eventos", on_delete=models.CASCADE)
+    sequencia = models.PositiveIntegerField()
+    momento = models.DateTimeField()
+    ator = models.CharField(max_length=150, blank=True)
+    tipo = models.CharField(max_length=50)
+    dados = models.JSONField(default=dict, blank=True)
+    hash_anterior = models.CharField(max_length=64)
+    hash = models.CharField(max_length=64)
+
+    class Meta:
+        verbose_name = "evento de auditoria"
+        verbose_name_plural = "eventos de auditoria"
+        unique_together = [("pesquisa", "sequencia")]
+        ordering = ["pesquisa", "sequencia"]
+
+    def __str__(self):
+        return f"#{self.sequencia} {self.tipo}"
+
+
 class RascunhoPesquisa(models.Model):
     """Estudo em construção pelo assistente, antes de virar uma `Pesquisa`.
 
