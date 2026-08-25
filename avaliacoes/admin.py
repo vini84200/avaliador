@@ -17,7 +17,7 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 from django.utils.text import slugify
 
-from . import assistente, estatistica
+from . import assistente, auditoria, estatistica
 from .forms import CriarAvaliadoresForm, DefinicaoPesquisaForm, GabaritoForm, ImportarItensForm
 from .servicos import (
     abrir_coleta, campos_para_exibir, destravar_protocolo, diagnosticar_exibicao,
@@ -256,6 +256,7 @@ class PesquisaAdmin(admin.ModelAdmin):
             "destravar": lambda p: destravar_protocolo(
                 p, request.POST.get("justificativa", ""), request.user),
             "retravar": lambda p: retravar_protocolo(p, request.user),
+            "ancorar": lambda p: auditoria.ancorar(p, request.user),
         }
         if request.method == "POST" and request.POST.get("acao") in operacoes:
             _relatar(request, None, operacoes[request.POST["acao"]](pesquisa))
@@ -266,6 +267,8 @@ class PesquisaAdmin(admin.ModelAdmin):
         n_ouro = Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=True).count()
         n_avaliadores = pesquisa.participacoes.filter(ativa=True).count()
         n_atribuicoes = Atribuicao.objects.filter(participacao__pesquisa=pesquisa).count()
+        n_respostas = Resposta.objects.filter(
+            atribuicao__participacao__pesquisa=pesquisa, enviada_em__isnull=False).count()
         diagnostico = diagnosticar_exibicao(pesquisa)
         campos_mortos = [c for c in diagnostico["campos"] if c["presentes"] == 0]
 
@@ -280,26 +283,44 @@ class PesquisaAdmin(admin.ModelAdmin):
         tabela_poder = estatistica.tabela_de_poder(julgamentos_por_populacao)
         custo_comparacoes = estatistica.custo_das_comparacoes(len(populacoes))
 
+        # Cada pendência aponta para onde se resolve: uma lista que diz o que
+        # falta sem dizer aonde ir obriga o pesquisador a caçar a tela certa.
+        editar = reverse("admin:avaliacoes_pesquisa_change", args=[pesquisa.pk])
         verificacoes = [
-            ("Roteiro definido", pesquisa.perguntas.exists(),
-             "Adicione ao menos uma pergunta.", True),
-            ("Populações com itens", bool(populacoes) and all(p.n for p in populacoes),
-             "Importe itens em todas as populações.", True),
-            ("Campos de exibição resolvem", not diagnostico["sem_campos"] and not campos_mortos,
-             "Há campos que não aparecem em item algum — confira na prévia.", True),
-            ("Itens-ouro cadastrados",
-             n_ouro > 0 or pesquisa.itens_ouro_por_avaliador == 0,
-             "Sem itens-ouro não há controle de atenção dos avaliadores.", True),
-            ("Avaliadores incluídos", n_avaliadores > 0,
-             "Inclua avaliadores antes de sortear.", True),
-            ("Filas sorteadas", n_atribuicoes > 0,
-             "Sorteie as filas antes de abrir a coleta.", True),
-            ("Duas ou mais populações", len(populacoes) >= 2,
-             "Com uma população não há comparação — válido apenas para calibração.",
-             not pesquisa.modo_treino),
-            ("Termo de consentimento definido", bool(pesquisa.termo_consentimento.strip()),
-             "Sem termo, o aceite do avaliador não fica registrado — exigência usual de "
-             "comitê de ética.", not pesquisa.modo_treino),
+            {"titulo": "Roteiro definido", "ok": pesquisa.perguntas.exists(),
+             "dica": "Adicione ao menos uma pergunta.",
+             "url": editar, "onde": "Editar pesquisa", "aplicavel": True},
+            {"titulo": "Populações com itens",
+             "ok": bool(populacoes) and all(p.n for p in populacoes),
+             "dica": "Importe itens em todas as populações.",
+             "url": (reverse("admin:avaliacoes_populacao_importar", args=[populacoes[0].pk])
+                     if populacoes else editar),
+             "onde": "Enviar dados", "aplicavel": True},
+            {"titulo": "Campos de exibição resolvem",
+             "ok": not diagnostico["sem_campos"] and not campos_mortos,
+             "dica": "Há campos que não aparecem em item algum.",
+             "url": reverse("admin:avaliacoes_pesquisa_previa", args=[pesquisa.pk]),
+             "onde": "Ver prévia", "aplicavel": True},
+            {"titulo": "Itens-ouro cadastrados",
+             "ok": n_ouro > 0 or pesquisa.itens_ouro_por_avaliador == 0,
+             "dica": "Sem itens-ouro não há controle de atenção dos avaliadores.",
+             "url": reverse("admin:avaliacoes_pesquisa_itens_ouro", args=[pesquisa.pk]),
+             "onde": "Curar itens-ouro", "aplicavel": True},
+            {"titulo": "Avaliadores incluídos", "ok": n_avaliadores > 0,
+             "dica": "Inclua avaliadores antes de sortear.",
+             "url": reverse("admin:avaliacoes_pesquisa_avaliadores", args=[pesquisa.pk]),
+             "onde": "Incluir avaliadores", "aplicavel": True},
+            {"titulo": "Filas sorteadas", "ok": n_atribuicoes > 0,
+             "dica": "Sorteie as filas antes de abrir a coleta.",
+             "url": "", "onde": "", "aplicavel": True},
+            {"titulo": "Duas ou mais populações", "ok": len(populacoes) >= 2,
+             "dica": "Com uma população não há comparação — válido apenas para calibração.",
+             "url": editar, "onde": "Editar pesquisa", "aplicavel": not pesquisa.modo_treino},
+            {"titulo": "Termo de consentimento definido",
+             "ok": bool(pesquisa.termo_consentimento.strip()),
+             "dica": "Sem termo, o aceite do avaliador não fica registrado — exigência "
+                     "usual de comitê de ética.",
+             "url": editar, "onde": "Editar pesquisa", "aplicavel": not pesquisa.modo_treino},
         ]
         return render(request, "admin/avaliacoes/painel.html", {
             **self.admin_site.each_context(request),
@@ -309,14 +330,21 @@ class PesquisaAdmin(admin.ModelAdmin):
             "n_itens": n_itens, "n_ouro": n_ouro,
             "n_avaliadores": n_avaliadores, "n_atribuicoes": n_atribuicoes,
             "diagnostico": diagnostico,
-            "verificacoes": [v for v in verificacoes if v[3]],
-            "pronta": all(ok for _, ok, _, aplicavel in verificacoes if aplicavel),
+            "verificacoes": [v for v in verificacoes if v["aplicavel"]],
+            "pronta": all(v["ok"] for v in verificacoes if v["aplicavel"]),
             "protocolo_travado": protocolo_travado(pesquisa),
             "protocolo_versoes": pesquisa.protocolo_versoes or [],
             "protocolo_diferencas": diferencas_protocolo(pesquisa),
             "tabela_poder": tabela_poder,
             "custo_comparacoes": custo_comparacoes,
             "julgamentos_por_populacao": julgamentos_por_populacao,
+            # A simulação de poder roda no navegador; estes são os valores de partida.
+            "itens_por_avaliador": pesquisa.itens_por_avaliador,
+            "n_populacoes": n_populacoes,
+            "n_respostas": n_respostas,
+            "progresso": round(100 * n_respostas / n_atribuicoes) if n_atribuicoes else 0,
+            "cadeia": auditoria.verificar_cadeia(pesquisa),
+            "ancoras": list(pesquisa.ancoras.all()[:3]),
         })
 
     def view_itens_ouro(self, request, pk):

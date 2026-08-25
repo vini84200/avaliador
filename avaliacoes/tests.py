@@ -2019,8 +2019,10 @@ class TestesRelatorioDeAuditoria(BaseComPesquisa):
         cliente.login(username="aud_tela", password="x")
 
         corpo = cliente.get(f"/p/{self.pesquisa.slug}/auditoria/").content.decode()
-        self.assertIn("Cadeia íntegra", corpo)
+        self.assertIn("cadeia íntegra", corpo)
         self.assertIn("semente_comprometida", corpo)
+        # As pills não podem ser um <style> aninhado dentro do da base.
+        self.assertEqual(corpo.count("<style>"), 1, "há <style> aninhado na página")
         self.assertEqual(cliente.get(f"/p/{self.pesquisa.slug}/auditoria/json/").status_code, 200)
         self.assertEqual(cliente.get(f"/p/{self.pesquisa.slug}/auditoria/llm/").status_code, 200)
 
@@ -2438,3 +2440,90 @@ class TestesConsentimentoNaCadeia(BaseComPesquisa):
             f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/change/").content.decode()
         self.assertIn('name="termo_consentimento"', corpo,
                       "em rascunho o termo precisa ser editável")
+
+
+class TestesPainelUX(BaseComPesquisa):
+    """O painel precisa permitir cada operação e dizer aonde ir quando falta algo."""
+
+    def _pesquisador(self):
+        from django.contrib.auth.models import Group
+
+        usuario = get_user_model().objects.create_user("pesq_ux", password="senha-de-teste-123")
+        usuario.is_staff = True
+        usuario.save()
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
+        cliente = Client()
+        cliente.login(username="pesq_ux", password="senha-de-teste-123")
+        return cliente
+
+    def _painel(self, cliente):
+        return cliente.get(
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/painel/").content.decode()
+
+    def test_pendencia_leva_para_onde_se_resolve(self):
+        # Uma lista que diz o que falta sem dizer aonde ir obriga o pesquisador
+        # a caçar a tela certa.
+        self.montar(itens_ouro_por_avaliador=2)
+        Item.objects.filter(populacao__pesquisa=self.pesquisa, e_ouro=True).delete()
+        corpo = self._painel(self._pesquisador())
+
+        self.assertIn("Curar itens-ouro", corpo)
+        self.assertIn(f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/itens-ouro/", corpo)
+
+    def test_botoes_seguem_a_fase_do_estudo(self):
+        self.montar()
+        cliente = self._pesquisador()
+
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save(update_fields=["estado"])
+        corpo = self._painel(cliente)
+        self.assertIn('value="abrir"', corpo)
+        self.assertNotIn('value="encerrar"', corpo)
+
+        self.pesquisa.estado = Pesquisa.Estado.COLETA
+        self.pesquisa.save(update_fields=["estado"])
+        corpo = self._painel(cliente)
+        self.assertIn('value="encerrar"', corpo)
+        self.assertNotIn('value="abrir"', corpo)
+
+        self.pesquisa.estado = Pesquisa.Estado.ENCERRADA
+        self.pesquisa.save(update_fields=["estado"])
+        corpo = self._painel(cliente)
+        self.assertIn('value="reabrir"', corpo)
+
+    def test_painel_mostra_progresso_durante_a_coleta(self):
+        self.montar(n_avaliadores=1)
+        sortear(self.pesquisa)
+        atribuicao = self.participacoes[0].atribuicoes.first()
+        resposta = Resposta.objects.create(atribuicao=atribuicao)
+        RespostaPergunta.objects.create(resposta=resposta, pergunta=self.pergunta, valor=4)
+        resposta.marcar_enviada()
+
+        corpo = self._painel(self._pesquisador())
+        self.assertIn("julgamentos", corpo)
+        self.assertIn("Respostas", corpo)
+
+    def test_painel_expoe_auditoria_e_ancoragem(self):
+        self.montar()
+        corpo = self._painel(self._pesquisador())
+        self.assertIn(f"/p/{self.pesquisa.slug}/auditoria/", corpo)
+        self.assertIn('value="ancorar"', corpo)
+
+    def test_simulador_de_poder_roda_no_navegador(self):
+        # O valor precisa mudar sem recarregar a página; o servidor entrega os
+        # valores de partida e o cálculo acontece no cliente.
+        self.montar()
+        corpo = self._painel(self._pesquisador())
+        self.assertIn('id="sim-itens"', corpo)
+        self.assertIn('id="sim-tabela"', corpo)
+        self.assertIn('addEventListener("input"', corpo)
+        self.assertNotIn("Recarregue esta etapa", corpo)
+
+    def test_painel_nao_tem_cor_fixa(self):
+        import re
+
+        self.montar()
+        corpo = self._painel(self._pesquisador())
+        for estilo in re.findall(r"<style>(.*?)</style>", corpo, re.S):
+            self.assertEqual(re.findall(r"#[0-9a-fA-F]{3,6}", estilo), [],
+                             "o painel tem cor fixa — não acompanharia o tema escuro")

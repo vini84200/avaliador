@@ -1,31 +1,97 @@
 {% extends "admin/avaliacoes/assistente/base.html" %}
 {% block assistente %}
+<style>
+  .pill{display:inline-block;padding:.1rem .55rem;border-radius:999px;font-size:.75rem;
+        font-weight:700;letter-spacing:.03em;border:1px solid transparent;white-space:nowrap}
+  .pill-ok{color:var(--body-fg);border-color:var(--primary);background:var(--selected-bg)}
+  .pill-falta{color:var(--error-fg);border-color:var(--error-fg)}
+  .bloco{border:1px solid var(--hairline-color);border-radius:6px;padding:.9rem 1rem;margin:1rem 0}
+  .dica{color:var(--body-quiet-color);font-size:.9em}
+</style>
+
 <form method="post">{% csrf_token %}
   {{ form.as_p }}
   <p><input type="submit" value="Continuar" class="default"></p>
 </form>
-{% if tabela_poder %}
-<div class="carta" style="margin-top:1rem">
+
+<div class="bloco">
   <strong>Poder do desenho</strong>
-  <p class="dica" style="margin:.2rem 0 .6rem">Com estes valores, cada população receberia cerca
-  de <strong>{{ julgamentos_por_populacao }}</strong> julgamentos, e a chance de detectar uma
-  diferença real de cada magnitude seria:</p>
-  <table>
-    <thead><tr><th>Magnitude (δ de Cliff)</th><th>Poder aproximado</th></tr></thead>
-    <tbody>
-      {% for linha in tabela_poder %}
-        <tr><td>{{ linha.rotulo }} ({{ linha.delta }})</td><td>{{ linha.poder }}</td></tr>
-      {% endfor %}
-    </tbody>
+  <p class="dica" style="margin:.2rem 0 .6rem">Atualiza enquanto você mexe nos campos acima.
+    Cada população receberia <strong id="sim-julgamentos">—</strong> julgamentos.</p>
+  <table style="width:100%">
+    <thead><tr><th>Magnitude (δ de Cliff)</th><th>Poder</th></tr></thead>
+    <tbody id="sim-tabela"></tbody>
   </table>
-  <p class="dica" style="margin:.6rem 0 0">Recarregue esta etapa depois de mudar os valores para
-  ver o efeito. Poder baixo significa que o estudo não conseguiria enxergar a diferença — não
-  que ela não exista.</p>
+  <p id="sim-comparacoes" class="dica" style="margin:.5rem 0 0"></p>
+  <p class="dica" style="margin:.4rem 0 0">Poder baixo não significa que não há diferença —
+  significa que este estudo não conseguiria vê-la.</p>
 </div>
-{% endif %}
 
 {% if chaves %}
 <p class="dica">Campos disponíveis para identificador e equivalência:
   {% for c in chaves %}<code>{{ c }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</p>
 {% endif %}
+
+<script>
+// Mesma fórmula de Noether do servidor (estatistica.poder_aproximado). O
+// dimensionamento só vira decisão se o efeito de mudar um número aparecer na
+// hora; exigir recarregar a etapa faz com que ninguém experimente.
+(function () {
+  var DELTAS = [[0.10, "desprezível"], [0.20, "pequeno"], [0.35, "médio"], [0.50, "grande"]];
+  var Z_ALFA = 1.959963984540054;
+  var POPULACOES = {{ n_populacoes|default:2 }};
+
+  function phi(z) {
+    var t = 1 / (1 + 0.2316419 * Math.abs(z));
+    var d = 0.3989422804014327 * Math.exp(-z * z / 2);
+    var p = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 +
+            t * (-1.821255978 + t * 1.330274429))));
+    return z > 0 ? 1 - p : p;
+  }
+
+  function poder(n, delta) {
+    if (!n || n < 2) return null;
+    var p = (Math.abs(delta) + 1) / 2;
+    return phi(Math.sqrt(6 * n) * Math.abs(p - 0.5) - Z_ALFA);
+  }
+
+  var itens = document.getElementById("id_itens_por_avaliador");
+  var avaliadores = document.getElementById("id_avaliadores_previstos");
+  var alvoN = document.getElementById("sim-julgamentos");
+  var corpo = document.getElementById("sim-tabela");
+  var comparacoes = document.getElementById("sim-comparacoes");
+  if (!itens || !corpo) return;
+
+  function recalcular() {
+    var n = Math.floor(((parseInt(itens.value, 10) || 0) *
+                        (parseInt(avaliadores && avaliadores.value, 10) || 0)) / POPULACOES);
+    alvoN.textContent = n;
+    corpo.textContent = "";
+    DELTAS.forEach(function (par) {
+      var valor = poder(n, par[0]);
+      var linha = document.createElement("tr");
+      var rotulo = document.createElement("td");
+      rotulo.textContent = par[1] + " (" + par[0].toFixed(2) + ")";
+      var celula = document.createElement("td");
+      celula.textContent = valor === null ? "—" : valor.toFixed(3);
+      if (valor !== null) {
+        celula.className = "pill " + (valor >= 0.8 ? "pill-ok" : "pill-falta");
+      }
+      linha.appendChild(rotulo);
+      linha.appendChild(celula);
+      corpo.appendChild(linha);
+    });
+    var pares = POPULACOES * (POPULACOES - 1) / 2;
+    comparacoes.textContent = POPULACOES + " populações dão " + pares +
+      " comparação(ões) par a par; Holm levaria um p bruto de 0,01 a " +
+      Math.min(1, pares * 0.01).toFixed(2) +
+      (pares > 3 ? " — considere limitar a três." : ".");
+  }
+
+  [itens, avaliadores].forEach(function (campo) {
+    if (campo) campo.addEventListener("input", recalcular);
+  });
+  recalcular();
+})();
+</script>
 {% endblock %}

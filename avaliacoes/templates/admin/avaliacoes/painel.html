@@ -5,39 +5,62 @@
   .cartao{border:1px solid var(--hairline-color);border-radius:6px;padding:.8rem}
   .cartao .n{font-size:1.6rem;font-weight:700}
   .cartao .r{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--body-quiet-color)}
-  .lista li{margin:.35rem 0}
-  .ok{color:var(--primary);font-weight:600}
-  .falta{color:var(--error-fg);font-weight:600}
-  .barra-acoes a{margin-right:.4rem}
-  .ciclo{border:1px solid var(--hairline-color);border-radius:6px;padding:.9rem 1rem;background:var(--darkened-bg)}
-  .ciclo button{margin-right:.4rem}
+  .bloco{border:1px solid var(--hairline-color);border-radius:6px;padding:.9rem 1rem;margin:0 0 1rem}
+  .ciclo{background:var(--darkened-bg)}
   .dica{color:var(--body-quiet-color);font-size:.9em}
+  .barra-acoes a,.barra-acoes button{margin:0 .4rem .4rem 0}
+  .pill{display:inline-block;padding:.1rem .55rem;border-radius:999px;font-size:.75rem;
+        font-weight:700;letter-spacing:.03em;border:1px solid transparent;white-space:nowrap}
+  .pill-ok{color:var(--body-fg);border-color:var(--primary);background:var(--selected-bg)}
+  .pill-falta{color:var(--error-fg);border-color:var(--error-fg)}
+  .pill-neutra{color:var(--body-quiet-color);border-color:var(--hairline-color)}
+  .lista-verif{list-style:none;padding:0;margin:0}
+  .lista-verif li{display:flex;gap:.6rem;align-items:baseline;padding:.4rem 0;
+                  border-bottom:1px solid var(--hairline-color)}
+  .lista-verif li:last-child{border-bottom:0}
+  .lista-verif .texto{flex:1}
+  .progresso{height:8px;border-radius:999px;background:var(--darkened-bg);overflow:hidden;margin:.4rem 0}
+  .progresso div{height:100%;background:var(--primary)}
+  .fases{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:1rem}
+  .simulador label{display:block;font-size:.85rem;margin:.5rem 0 .1rem}
+  .simulador input{width:100%}
 </style>
 
-<div class="ciclo">
+<div class="bloco ciclo">
   <p style="margin:0 0 .6rem">
-    Estado: <strong>{{ pesquisa.get_estado_display }}</strong>
-    {% if pesquisa.cega %}· <strong>análise cega</strong>{% endif %}
-    {% if pesquisa.modo_treino %}· <strong>modo calibração</strong>{% endif %}
+    <span class="pill pill-neutra">{{ pesquisa.get_estado_display }}</span>
+    {% if pesquisa.cega %}<span class="pill pill-neutra">análise cega</span>{% endif %}
+    {% if pesquisa.modo_treino %}<span class="pill pill-neutra">calibração</span>{% endif %}
+    {% if protocolo_travado %}<span class="pill pill-ok">protocolo travado</span>
+    {% elif protocolo_versoes %}<span class="pill pill-falta">protocolo destravado</span>{% endif %}
+    {% if pesquisa.semente_selada %}<span class="pill pill-ok">semente selada</span>{% endif %}
   </p>
 
-  <form method="post" style="display:inline">{% csrf_token %}
-    <button type="submit" name="acao" value="sortear" class="button">Sortear filas</button>
-
-    {% if pesquisa.estado == "coleta" %}
+  <form method="post" class="barra-acoes" style="margin:0">{% csrf_token %}
+    {% if pesquisa.estado == "rascunho" %}
+      <button type="submit" name="acao" value="sortear" class="button">Sortear filas</button>
+      <button type="submit" name="acao" value="abrir" class="default"
+              {% if not pronta %}onclick="return confirm('Ainda há pendências na lista abaixo. Abrir mesmo assim?')"{% endif %}>
+        Abrir coleta</button>
+    {% elif pesquisa.estado == "coleta" %}
+      <button type="submit" name="acao" value="sortear" class="button"
+              onclick="return confirm('Sortear agora só monta fila de quem ainda não tem. Continuar?')">
+        Sortear filas de novos avaliadores</button>
       <button type="submit" name="acao" value="encerrar" class="button"
               onclick="return confirm('Encerrar a coleta? Os avaliadores não poderão mais responder.')">
         Encerrar coleta</button>
-    {% elif pesquisa.estado == "encerrada" %}
-      <button type="submit" name="acao" value="reabrir" class="button">Reabrir coleta</button>
     {% else %}
-      <button type="submit" name="acao" value="abrir" class="default">Abrir coleta</button>
+      <button type="submit" name="acao" value="reabrir" class="button"
+              onclick="return confirm('Reabrir depois de encerrada fica registrado na auditoria e precisa ser reportado. Continuar?')">
+        Reabrir coleta</button>
     {% endif %}
   </form>
 
-  {% if pesquisa.estado == "rascunho" and not pronta %}
-    <p class="dica" style="margin:.5rem 0 0">Abrir agora é possível, mas a lista abaixo mostra o
-    que ainda falta — e as omissões só aparecem depois, com os dados já coletados.</p>
+  {% if pesquisa.estado == "coleta" %}
+    <div class="progresso"><div style="width:{{ progresso }}%"></div></div>
+    <p class="dica" style="margin:0">{{ n_respostas }} de {{ n_atribuicoes }} julgamentos
+    enviados ({{ progresso }}%). Durante a coleta, olhe progresso, itens-ouro e tempo — não
+    diferenças entre populações.</p>
   {% endif %}
 </div>
 
@@ -47,104 +70,105 @@
   <div class="cartao"><div class="r">Itens-ouro</div><div class="n">{{ n_ouro }}</div></div>
   <div class="cartao"><div class="r">Avaliadores</div><div class="n">{{ n_avaliadores }}</div></div>
   <div class="cartao"><div class="r">Atribuições</div><div class="n">{{ n_atribuicoes }}</div></div>
+  <div class="cartao"><div class="r">Respostas</div><div class="n">{{ n_respostas }}</div></div>
 </div>
 
-<h2 style="margin-top:1.6rem">Antes de abrir a coleta</h2>
-<ul class="lista">
-{% for titulo, ok, dica, _ in verificacoes %}
-  <li><span class="{% if ok %}ok{% else %}falta{% endif %}">{% if ok %}✓{% else %}✗{% endif %}</span>
-      {{ titulo }}{% if not ok %} — <span style="color:var(--body-quiet-color)">{{ dica }}</span>{% endif %}</li>
-{% endfor %}
-</ul>
-{% if pronta %}<p class="ok">Tudo pronto para abrir a coleta.</p>{% endif %}
-
-<h2>Populações</h2>
-<table>
-  <tr><th>População</th><th>Itens importados</th><th>Universo</th><th></th></tr>
-  {% for p in populacoes %}
-  <tr>
-    <td>{{ p.nome }}</td>
-    <td>{{ p.n }}</td>
-    <td>{{ p.tamanho_total|default:"—" }}</td>
-    <td><a class="button" href="{% url 'admin:avaliacoes_populacao_importar' p.pk %}">Enviar dados</a></td>
-  </tr>
-  {% empty %}<tr><td colspan="4">Nenhuma população. Adicione na edição da pesquisa.</td></tr>{% endfor %}
-</table>
-<p style="color:var(--body-quiet-color);font-size:.9em">As populações aparecem pelo nome real: quem envia os dados
-já sabe a que população eles pertencem. O código opaco (A, B, C) fica restrito à tela de análise,
-que é onde o cegamento importa — e por isso ele não é exibido aqui.</p>
-
-<h2>Poder do desenho</h2>
-<div class="carta">
-  {% if tabela_poder %}
-    <p style="margin:0 0 .6rem">Com <strong>{{ julgamentos_por_populacao }}</strong> julgamentos
-    por população, a chance de detectar uma diferença real de cada magnitude:</p>
-    <table>
-      <thead><tr><th>Magnitude (δ de Cliff)</th><th>Poder aproximado</th></tr></thead>
-      <tbody>
-        {% for linha in tabela_poder %}
-          <tr><td>{{ linha.rotulo }} ({{ linha.delta }})</td><td>{{ linha.poder }}</td></tr>
-        {% endfor %}
-      </tbody>
-    </table>
-    <p class="dica" style="margin:.6rem 0 0">Poder baixo não significa que não há diferença —
-    significa que este estudo não conseguiria vê-la. Um resultado não significante com poder
-    baixo é inconclusivo, não é evidência de equivalência.</p>
+<h2>Antes de abrir a coleta</h2>
+<div class="bloco">
+  <ul class="lista-verif">
+  {% for v in verificacoes %}
+    <li>
+      <span class="pill {% if v.ok %}pill-ok{% else %}pill-falta{% endif %}">{% if v.ok %}ok{% else %}falta{% endif %}</span>
+      <span class="texto">{{ v.titulo }}
+        {% if not v.ok %}<br><span class="dica">{{ v.dica }}</span>{% endif %}</span>
+      {% if not v.ok and v.url %}<a class="button" href="{{ v.url }}">{{ v.onde }}</a>{% endif %}
+    </li>
+  {% endfor %}
+  </ul>
+  {% if pronta %}
+    <p style="margin:.6rem 0 0"><span class="pill pill-ok">tudo pronto</span>
+      Nada pendente para abrir a coleta.</p>
   {% else %}
-    <p style="margin:0" class="dica">O poder é estimado quando houver avaliadores incluídos e
-    populações com itens.</p>
+    <p class="dica" style="margin:.6rem 0 0">Abrir com pendências é possível, mas as omissões
+    só aparecem depois, com os dados já coletados.</p>
   {% endif %}
 </div>
 
-{% if custo_comparacoes.preocupante %}
-<div class="carta">
-  <strong>Muitas populações para comparar</strong>
-  <p style="margin:.3rem 0 0">São <strong>{{ custo_comparacoes.populacoes }}</strong> populações,
-  ou seja <strong>{{ custo_comparacoes.pares }}</strong> comparações par a par. Com esse número,
-  a correção de Holm transforma um p bruto de {{ custo_comparacoes.p_bruto }} em
-  <strong>{{ custo_comparacoes.p_ajustado }}</strong> — deixa de ser significante sem que nada
-  nos dados tenha mudado.</p>
-  <p class="dica" style="margin:.4rem 0 0">Limite a três populações, ou eleja uma referência e
-  compare as demais só contra ela. O estudo continua válido assim; é só perda de poder.</p>
+<h2>Populações</h2>
+<div class="bloco">
+  <table style="width:100%">
+    <tr><th>População</th><th>Itens importados</th><th>Universo</th><th></th></tr>
+    {% for p in populacoes %}
+    <tr>
+      <td>{{ p.nome }}</td>
+      <td>{{ p.n }}</td>
+      <td>{{ p.tamanho_total|default:"—" }}</td>
+      <td><a class="button" href="{% url 'admin:avaliacoes_populacao_importar' p.pk %}">Enviar dados</a></td>
+    </tr>
+    {% empty %}
+      <tr><td colspan="4" class="dica">Nenhuma população — adicione na edição da pesquisa.</td></tr>
+    {% endfor %}
+  </table>
+  <p class="dica" style="margin:.6rem 0 0">As populações aparecem pelo nome real: quem envia os
+  dados já sabe a que população eles pertencem. O código opaco (A, B, C) fica restrito à tela de
+  análise, que é onde o cegamento importa.</p>
 </div>
-{% endif %}
+
+<h2>Poder do desenho</h2>
+<div class="bloco simulador">
+  <p style="margin:0 0 .4rem" class="dica">Mexa nos valores para ver o efeito na hora. A
+  simulação não altera a pesquisa — para valer, mude os parâmetros na edição.</p>
+  <div class="fases">
+    <div>
+      <label for="sim-itens">Itens por avaliador</label>
+      <input type="number" id="sim-itens" min="1" value="{{ itens_por_avaliador }}">
+      <label for="sim-avaliadores">Avaliadores</label>
+      <input type="number" id="sim-avaliadores" min="1" value="{{ n_avaliadores|default:4 }}">
+      <label for="sim-populacoes">Populações</label>
+      <input type="number" id="sim-populacoes" min="2" value="{{ n_populacoes|default:2 }}">
+    </div>
+    <div>
+      <p style="margin:.5rem 0 .2rem">Cada população receberia
+        <strong id="sim-julgamentos">—</strong> julgamentos.</p>
+      <table style="width:100%">
+        <thead><tr><th>Magnitude (δ de Cliff)</th><th>Poder</th></tr></thead>
+        <tbody id="sim-tabela"></tbody>
+      </table>
+      <p id="sim-comparacoes" class="dica" style="margin:.4rem 0 0"></p>
+    </div>
+  </div>
+  <p class="dica" style="margin:.6rem 0 0">Poder baixo não significa que não há diferença —
+  significa que este estudo não conseguiria vê-la. Um resultado não significante com poder baixo
+  é inconclusivo, não é evidência de equivalência.</p>
+</div>
 
 <h2>Protocolo</h2>
-<div class="carta">
+<div class="bloco">
   {% if protocolo_versoes %}
     <p style="margin:0 0 .6rem">
-      Registrado em <strong>{{ protocolo_versoes|length }}</strong> versão(ões).
-      {% if protocolo_travado %}
-        Roteiro e parâmetros estão <strong>travados</strong>.
-      {% else %}
-        Roteiro e parâmetros estão <strong>destravados</strong> para alteração.
-      {% endif %}
+      <span class="pill pill-neutra">{{ protocolo_versoes|length }} versão(ões)</span>
+      {% if protocolo_travado %}<span class="pill pill-ok">travado</span>
+      {% else %}<span class="pill pill-falta">destravado</span>{% endif %}
     </p>
-
-    <ol style="margin:0 0 .8rem; padding-left:1.2rem">
+    <ol style="margin:0 0 .8rem;padding-left:1.2rem">
       {% for versao in protocolo_versoes %}
-        <li>{{ versao.em|slice:":16" }}
-          {% if versao.por %}· {{ versao.por }}{% endif %}
+        <li>{{ versao.em|slice:":16" }}{% if versao.por %} · {{ versao.por }}{% endif %}
           {% if versao.justificativa %}— {{ versao.justificativa }}{% endif %}</li>
       {% endfor %}
     </ol>
-
     {% if protocolo_diferencas %}
       <p class="dica" style="margin:0 0 .4rem">Mudanças ainda não registradas:</p>
-      <ul style="margin:0 0 .8rem; padding-left:1.2rem">
-        {% for diferenca in protocolo_diferencas %}<li><code>{{ diferenca }}</code></li>{% endfor %}
+      <ul style="margin:0 0 .8rem;padding-left:1.2rem">
+        {% for d in protocolo_diferencas %}<li><code>{{ d }}</code></li>{% endfor %}
       </ul>
     {% endif %}
-
     {% if protocolo_travado %}
       <form method="post">{% csrf_token %}
-        <p style="margin:0 0 .4rem">
-          <label for="justificativa">Alterar o protocolo durante a coleta exige justificativa —
-          ela vai para o histórico, e o relatório final deve apresentar a análise segundo cada
-          versão.</label>
-        </p>
+        <label for="justificativa" class="dica">Alterar o protocolo durante a coleta exige
+        justificativa — ela vai para o histórico, e o relatório final deve apresentar a análise
+        segundo cada versão.</label>
         <textarea id="justificativa" name="justificativa" rows="2" required
-                  style="width:100%; margin-bottom:.4rem"
+                  style="width:100%;margin:.3rem 0 .4rem"
                   placeholder="Por que o protocolo precisa mudar agora?"></textarea>
         <button type="submit" name="acao" value="destravar" class="button">Destravar protocolo</button>
       </form>
@@ -159,13 +183,101 @@ que é onde o cegamento importa — e por isso ele não é exibido aqui.</p>
   {% endif %}
 </div>
 
+<h2>Auditoria</h2>
+<div class="bloco">
+  <p style="margin:0 0 .6rem">
+    {% if cadeia.integra %}<span class="pill pill-ok">cadeia íntegra</span>
+    {% else %}<span class="pill pill-falta">cadeia quebrada no elo {{ cadeia.sequencia_do_problema }}</span>{% endif %}
+    <span class="pill pill-neutra">{{ cadeia.eventos }} evento(s)</span>
+    {% if ancoras %}
+      {% for a in ancoras %}<span class="pill {% if a.estado == 'confirmada' %}pill-ok{% else %}pill-neutra{% endif %}">âncora {{ a.get_estado_display|lower }}</span>{% endfor %}
+    {% else %}<span class="pill pill-falta">sem âncora</span>{% endif %}
+  </p>
+  {% if cadeia.ponta %}
+    <p class="dica" style="margin:0 0 .6rem">Ponta: <code>{{ cadeia.ponta|slice:":24" }}…</code>
+    Registre-a fora da plataforma também — sem âncora externa, o registro é de boa-fé, não prova.</p>
+  {% endif %}
+  <p class="barra-acoes" style="margin:0">
+    <a class="button" href="{% url 'auditoria' pesquisa.slug %}">Ver auditoria</a>
+  </p>
+  <form method="post" style="display:inline">{% csrf_token %}
+    <button type="submit" name="acao" value="ancorar" class="button">Ancorar agora</button>
+  </form>
+</div>
+
 <h2>Ações</h2>
 <p class="barra-acoes">
+  <a class="button" href="{% url 'admin:avaliacoes_pesquisa_change' pesquisa.pk %}">Editar pesquisa</a>
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_previa' pesquisa.pk %}">Ver prévia do item</a>
   <a class="button" href="{% url 'admin:avaliacoes_item_changelist' %}?populacao__pesquisa__id__exact={{ pesquisa.pk }}">Itens</a>
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_itens_ouro' pesquisa.pk %}">Curar itens-ouro</a>
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_avaliadores' pesquisa.pk %}">Avaliadores</a>
-  <a class="button" href="{% url 'admin:avaliacoes_pesquisa_change' pesquisa.pk %}">Editar pesquisa</a>
   <a class="button" href="{% url 'analise' pesquisa.slug %}">Análise</a>
 </p>
+
+<script>
+// Mesma fórmula de Noether do servidor (estatistica.poder_aproximado), para o
+// resultado sair na hora em vez de exigir recarregar a página. Confere com o
+// Python até a terceira casa; o valor que vale continua sendo o do servidor.
+(function () {
+  var DELTAS = [[0.10, "desprezível"], [0.20, "pequeno"], [0.35, "médio"], [0.50, "grande"]];
+  var Z_ALFA = 1.959963984540054;  // z de 0,975
+
+  function phi(z) {
+    var t = 1 / (1 + 0.2316419 * Math.abs(z));
+    var d = 0.3989422804014327 * Math.exp(-z * z / 2);
+    var p = d * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 +
+            t * (-1.821255978 + t * 1.330274429))));
+    return z > 0 ? 1 - p : p;
+  }
+
+  function poder(n, delta) {
+    if (!n || n < 2) return null;
+    var p = (Math.abs(delta) + 1) / 2;
+    return phi(Math.sqrt(6 * n) * Math.abs(p - 0.5) - Z_ALFA);
+  }
+
+  var itens = document.getElementById("sim-itens");
+  var avaliadores = document.getElementById("sim-avaliadores");
+  var populacoes = document.getElementById("sim-populacoes");
+  var alvoN = document.getElementById("sim-julgamentos");
+  var corpo = document.getElementById("sim-tabela");
+  var comparacoes = document.getElementById("sim-comparacoes");
+  if (!itens || !corpo) return;
+
+  function recalcular() {
+    var k = Math.max(2, parseInt(populacoes.value, 10) || 2);
+    var n = Math.floor(((parseInt(itens.value, 10) || 0) *
+                        (parseInt(avaliadores.value, 10) || 0)) / k);
+    alvoN.textContent = n;
+
+    corpo.textContent = "";
+    DELTAS.forEach(function (par) {
+      var valor = poder(n, par[0]);
+      var linha = document.createElement("tr");
+      var rotulo = document.createElement("td");
+      rotulo.textContent = par[1] + " (" + par[0].toFixed(2) + ")";
+      var celula = document.createElement("td");
+      celula.textContent = valor === null ? "—" : valor.toFixed(3);
+      if (valor !== null) {
+        celula.className = "pill " + (valor >= 0.8 ? "pill-ok" : "pill-falta");
+      }
+      linha.appendChild(rotulo);
+      linha.appendChild(celula);
+      corpo.appendChild(linha);
+    });
+
+    var pares = k * (k - 1) / 2;
+    var ajustado = Math.min(1, pares * 0.01);
+    comparacoes.textContent = k + " populações dão " + pares + " comparação(ões) par a par; " +
+      "Holm levaria um p bruto de 0,01 a " + ajustado.toFixed(2) +
+      (pares > 3 ? " — considere limitar a três populações." : ".");
+  }
+
+  [itens, avaliadores, populacoes].forEach(function (campo) {
+    campo.addEventListener("input", recalcular);
+  });
+  recalcular();
+})();
+</script>
 {% endblock %}
