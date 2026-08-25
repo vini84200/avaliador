@@ -107,6 +107,39 @@ class Pesquisa(models.Model):
         help_text="Enquanto vazio, a análise mostra as populações por código opaco.",
     )
 
+    termo_consentimento = models.TextField(
+        blank=True,
+        help_text="Termo de consentimento informado, exibido antes do primeiro item. Enquanto "
+                  "não for aceito, a fila não abre. Vazio desliga a exigência — mas um estudo "
+                  "com sujeitos humanos que vá a comitê de ética precisa registrar o aceite, e "
+                  "aceite não registrado é o mesmo que aceite inexistente.",
+    )
+    checagem_cegamento = models.BooleanField(
+        default=False,
+        help_text="Pergunta ao avaliador, ao fim da fila, se percebeu agrupamentos entre os "
+                  "itens. Nenhum cegamento é perfeito — o avaliador pode inferir a origem pelo "
+                  "estilo. Medir essa percepção é o que permite reportá-la junto dos resultados, "
+                  "em vez de presumir que ela não existiu.",
+    )
+
+    protocolo_versoes = models.JSONField(
+        default=list, blank=True,
+        help_text="Histórico do roteiro e dos parâmetros, gravado quando a coleta abre e a cada "
+                  "alteração justificada. Existe porque um roteiro que muda no meio da coleta "
+                  "invalida silenciosamente a comparação entre quem respondeu antes e depois — "
+                  "e o relatório final precisa poder apresentar as duas versões.",
+    )
+    protocolo_destravado = models.BooleanField(
+        default=False,
+        help_text="Enquanto falso e a pesquisa não está em rascunho, roteiro e parâmetros ficam "
+                  "somente-leitura. Destravar exige justificativa escrita e fica registrado.",
+    )
+    protocolo_justificativa_pendente = models.CharField(
+        max_length=500, blank=True,
+        help_text="Justificativa do destravamento em curso, anexada à próxima versão do "
+                  "protocolo quando ele for retravado.",
+    )
+
     criada_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -190,6 +223,15 @@ class Item(models.Model):
         help_text="Por que o gabarito é esse. Exibida ao avaliador apenas em pesquisa de "
                   "treino, junto do resultado — é o texto que efetivamente calibra o critério.",
     )
+
+    excluido = models.BooleanField(
+        default=False,
+        help_text="Fora da análise primária por critério declarado — registro mal importado, "
+                  "item-ouro que se revelou ambíguo, conteúdo corrompido. A análise é sempre "
+                  "reportada também sem exclusão alguma; apagar o item destruiria o rastro de "
+                  "por que ele saiu.",
+    )
+    motivo_exclusao = models.CharField(max_length=300, blank=True)
 
     e_ouro = models.BooleanField(default=False)
     gabarito = models.JSONField(
@@ -292,6 +334,11 @@ class Participacao(models.Model):
     )
     motivo_exclusao = models.CharField(max_length=300, blank=True)
     observacoes = models.TextField(blank=True)
+    consentimento_em = models.DateTimeField(
+        null=True, blank=True,
+        help_text="Quando o avaliador aceitou o termo de consentimento. Vazio significa que ele "
+                  "ainda não aceitou — ou que a pesquisa não exige termo.",
+    )
     criada_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -414,6 +461,40 @@ class RespostaRotulo(models.Model):
 
     def __str__(self):
         return self.rotulo.nome
+
+
+class ChecagemCegamento(models.Model):
+    """O que o avaliador percebeu sobre a origem dos itens, perguntado ao fim da fila.
+
+    Cegamento tem limite: um avaliador atento infere a origem pelo estilo — um
+    sistema gera respostas visivelmente mais longas, outro erra sempre do mesmo
+    jeito. A prática correta não é presumir que isso não aconteceu, e sim medir
+    e reportar junto dos resultados. Perguntar só no fim é essencial: perguntar
+    antes ensinaria o avaliador a procurar agrupamentos que ele não procuraria
+    sozinho, criando a percepção que a pergunta pretendia medir.
+    """
+
+    participacao = models.OneToOneField(
+        Participacao, related_name="checagem_cegamento", on_delete=models.CASCADE
+    )
+    percebeu = models.BooleanField(
+        default=False, help_text="O avaliador declarou perceber agrupamentos entre os itens."
+    )
+    descricao = models.TextField(
+        blank=True, help_text="Quais agrupamentos percebeu e por quê. É o dado qualitativo útil: "
+                              "diz por qual pista o cegamento vazou, e portanto o que corrigir.",
+    )
+    confianca = models.PositiveSmallIntegerField(
+        default=1, help_text="Quanta confiança o avaliador tem na própria percepção, de 1 a 5.",
+    )
+    respondida_em = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "checagem de cegamento"
+        verbose_name_plural = "checagens de cegamento"
+
+    def __str__(self):
+        return f"checagem de {self.participacao.avaliador}"
 
 
 class RascunhoPesquisa(models.Model):

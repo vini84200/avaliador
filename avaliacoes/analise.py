@@ -9,7 +9,8 @@ from collections import defaultdict
 from django.db.models import Count
 
 from . import estatistica
-from .models import Atribuicao, Pergunta, Resposta
+from .graficos import barras_divergentes
+from .models import Atribuicao, Item, Pergunta, Resposta
 
 
 def _base_respostas(pesquisa, aplicar_exclusoes=True):
@@ -19,6 +20,10 @@ def _base_respostas(pesquisa, aplicar_exclusoes=True):
     avaliador é o mesmo julgamento contado duas vezes, e incluí-la estreitaria
     artificialmente os intervalos de confiança. Itens-ouro também saem — eles
     medem o avaliador, não a população.
+
+    Exclusões declaradas — de avaliador ou de item — só valem quando
+    `aplicar_exclusoes`: a análise sem exclusão alguma roda em paralelo, e
+    precisa enxergar tudo.
     """
     consulta = (
         Resposta.objects.filter(
@@ -28,7 +33,11 @@ def _base_respostas(pesquisa, aplicar_exclusoes=True):
         .exclude(atribuicao__item__e_ouro=True)
     )
     if aplicar_exclusoes:
-        consulta = consulta.exclude(atribuicao__participacao__excluida=True)
+        consulta = (
+            consulta
+            .exclude(atribuicao__participacao__excluida=True)
+            .exclude(atribuicao__item__excluido=True)
+        )
     return consulta
 
 
@@ -75,6 +84,18 @@ def analisar_pergunta(pesquisa, pergunta, populacoes, aplicar_exclusoes=True):
         }
         if pergunta.e_ordinal or pergunta.tipo == Pergunta.Tipo.NUMERO:
             entrada["descritivas"] = estatistica.descritivas(_numericos(valores))
+            if pergunta.e_ordinal:
+                # Contagem por ponto da escala: é o que o gráfico de barras
+                # divergentes consome, e o que mostra a forma da distribuição —
+                # duas populações podem ter a mesma mediana e discordâncias
+                # muito diferentes.
+                minimo, maximo = pergunta.faixa()
+                contagem = {ponto: 0 for ponto in range(minimo, maximo + 1)}
+                for v in _numericos(valores):
+                    ponto = int(round(v))
+                    if ponto in contagem:
+                        contagem[ponto] += 1
+                entrada["contagem_escala"] = contagem
             # O rendimento depende do tamanho total da população, que é um número
             # conhecido de quem montou o estudo — exibi-lo durante a fase cega
             # entregaria o mapeamento código→execução. É, por natureza, uma
@@ -144,12 +165,24 @@ def analisar_pergunta(pesquisa, pergunta, populacoes, aplicar_exclusoes=True):
     if pergunta.e_ordinal:
         por_item = {k: _numericos(v) for k, v in por_item.items()}
     alpha = estatistica.alpha_krippendorff(por_item, nivel=nivel)
+    alpha_baixo, alpha_alto = estatistica.ic_alpha_krippendorff(por_item, nivel=nivel)
+
+    grafico = ""
+    if pergunta.e_ordinal:
+        minimo, maximo = pergunta.faixa()
+        grafico = barras_divergentes(
+            [{"rotulo": e["rotulo"], "contagem": e["contagem_escala"]}
+             for e in por_populacao if e.get("contagem_escala")],
+            minimo, maximo,
+        )
 
     return {
         "pergunta": pergunta,
         "por_populacao": por_populacao,
+        "grafico": grafico,
         "comparacao": comparacao,
         "alpha": alpha,
+        "alpha_ic": (alpha_baixo, alpha_alto) if alpha_baixo is not None else None,
         "alpha_leitura": estatistica.classificar_alpha(alpha),
         "itens_sobrepostos": sum(1 for v in por_item.values() if len(v) >= 2),
     }
@@ -352,6 +385,47 @@ def comparar_especialistas(pesquisa, pergunta, populacoes):
             "linhas": saida, "concordam": len(sinais) <= 1}
 
 
+def _ha_exclusoes(pesquisa):
+    """Alguma exclusão declarada — de avaliador ou de item?"""
+    from .models import Item
+
+    return (
+        pesquisa.participacoes.filter(excluida=True).exists()
+        or Item.objects.filter(populacao__pesquisa=pesquisa, excluido=True).exists()
+    )
+
+
+def resumo_checagem_cegamento(pesquisa):
+    """O que os avaliadores declararam perceber sobre a origem dos itens.
+
+    Não é um índice formal de cegamento — para isso seria preciso coletar
+    palpites item a item e conferir contra a população real. É a percepção
+    autodeclarada, que já responde à pergunta prática: houve quem dissesse ter
+    notado agrupamentos, e por qual pista?
+    """
+    from .models import ChecagemCegamento
+
+    checagens = list(
+        ChecagemCegamento.objects
+        .filter(participacao__pesquisa=pesquisa)
+        .select_related("participacao__avaliador")
+    )
+    if not checagens:
+        return None
+    perceberam = [c for c in checagens if c.percebeu]
+    return {
+        "n": len(checagens),
+        "perceberam": len(perceberam),
+        "taxa": round(100 * len(perceberam) / len(checagens), 1),
+        "confianca_mediana": estatistica.percentil([c.confianca for c in perceberam], 0.5),
+        "relatos": [
+            {"avaliador": c.participacao.avaliador, "confianca": c.confianca,
+             "descricao": c.descricao}
+            for c in perceberam if c.descricao.strip()
+        ],
+    }
+
+
 def montar_analise(pesquisa):
     populacoes = list(pesquisa.populacoes.all())
     perguntas = list(pesquisa.perguntas.all())
@@ -365,7 +439,7 @@ def montar_analise(pesquisa):
         # conclusões divergirem, essa divergência é o resultado principal.
         "perguntas_sem_exclusao": (
             [analisar_pergunta(pesquisa, p, populacoes, aplicar_exclusoes=False) for p in perguntas]
-            if pesquisa.participacoes.filter(excluida=True).exists() else None
+            if _ha_exclusoes(pesquisa) else None
         ),
         "efeito_de_ordem": verificar_efeito_de_ordem(pesquisa, perguntas),
         "consistencia_avaliadores": [
@@ -380,4 +454,7 @@ def montar_analise(pesquisa):
             atribuicao__participacao__pesquisa=pesquisa, enviada_em__isnull=False
         ).count(),
         "excluidos": list(pesquisa.participacoes.filter(excluida=True).select_related("avaliador")),
+        "itens_excluidos": Item.objects.filter(
+            populacao__pesquisa=pesquisa, excluido=True).count(),
+        "checagem_cegamento": resumo_checagem_cegamento(pesquisa),
     }

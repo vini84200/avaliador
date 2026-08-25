@@ -1,0 +1,35 @@
+{% extends "avaliacoes/base.html" %}
+{% block titulo %}Última pergunta{% endblock %}
+{% block conteudo %}
+<h1>Uma última pergunta</h1>
+<p class="sub">Você terminou a fila. Antes de encerrar, queremos saber o que você percebeu
+sobre os itens — não há resposta certa, e nada aqui afeta a avaliação que você fez.</p>
+
+<form method="post">{% csrf_token %}
+  <div class="carta">
+    <p><strong>Você percebeu que os itens vinham de grupos diferentes?</strong></p>
+    <p>
+      <label><input type="radio" name="percebeu" value="sim"> Sim, percebi agrupamentos</label><br>
+      <label><input type="radio" name="percebeu" value="nao" checked> Não percebi nenhum padrão</label>
+    </p>
+
+    <p><label for="descricao"><strong>Se percebeu, quais e por quê?</strong><br>
+      <span class="sub">Que pista te fez notar — comprimento, estilo, tipo de erro, formatação.</span>
+    </label></p>
+    <textarea id="descricao" name="descricao" rows="4" style="width:100%"></textarea>
+
+    <p><label for="confianca"><strong>Quanta confiança você tem nessa percepção?</strong></label></p>
+    <p>
+      <select id="confianca" name="confianca">
+        <option value="1" selected>1 — nenhuma, é só palpite</option>
+        <option value="2">2 — pouca</option>
+        <option value="3">3 — média</option>
+        <option value="4">4 — bastante</option>
+        <option value="5">5 — tenho certeza</option>
+      </select>
+    </p>
+  </div>
+
+  <button type="submit" class="botao">Enviar e encerrar</button>
+</form>
+{% endblock %}

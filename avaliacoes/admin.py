@@ -17,11 +17,12 @@ from django.urls import path, reverse
 from django.utils.html import format_html
 from django.utils.text import slugify
 
-from . import assistente
+from . import assistente, estatistica
 from .forms import CriarAvaliadoresForm, DefinicaoPesquisaForm, GabaritoForm, ImportarItensForm
 from .servicos import (
-    abrir_coleta, campos_para_exibir, diagnosticar_exibicao, encerrar_coleta,
-    reabrir_coleta, resumo_itens_ouro, sortear_filas,
+    abrir_coleta, campos_para_exibir, destravar_protocolo, diagnosticar_exibicao,
+    diferencas_protocolo, encerrar_coleta, protocolo_travado, reabrir_coleta,
+    resumo_itens_ouro, retravar_protocolo, sortear_filas,
 )
 
 NIVEIS = {"sucesso": messages.SUCCESS, "aviso": messages.WARNING, "erro": messages.ERROR}
@@ -33,8 +34,8 @@ def _relatar(request, pesquisa, resultado):
         messages.add_message(request, NIVEIS[nivel], prefixo + texto)
     return not any(nivel == "erro" for nivel, _ in resultado)
 from .models import (
-    Atribuicao, Item, Participacao, Pergunta, Pesquisa, Populacao,
-    RascunhoPesquisa, Resposta, RespostaPergunta, RespostaRotulo, Rotulo,
+    Atribuicao, ChecagemCegamento, Item, Participacao, Pergunta, Pesquisa,
+    Populacao, RascunhoPesquisa, Resposta, RespostaPergunta, RespostaRotulo, Rotulo,
 )
 
 
@@ -45,14 +46,34 @@ class PopulacaoInline(admin.TabularInline):
     fields = ["nome", "tamanho_total", "descricao"]
 
 
-class PerguntaInline(admin.TabularInline):
+class RoteiroTravavelInline(admin.TabularInline):
+    """Inline que fecha junto com o protocolo.
+
+    Travar só os campos da pesquisa deixaria a porta dos fundos aberta: o
+    roteiro é o que mais importa manter fixo durante a coleta, e ele vive aqui.
+    """
+
+    extra = 0
+
+    def _travado(self, obj):
+        return bool(obj) and protocolo_travado(obj)
+
+    def has_add_permission(self, request, obj=None):
+        return not self._travado(obj) and super().has_add_permission(request, obj)
+
+    def has_change_permission(self, request, obj=None):
+        return not self._travado(obj) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return not self._travado(obj) and super().has_delete_permission(request, obj)
+
+
+class PerguntaInline(RoteiroTravavelInline):
     model = Pergunta
-    extra = 0
 
 
-class RotuloInline(admin.TabularInline):
+class RotuloInline(RoteiroTravavelInline):
     model = Rotulo
-    extra = 0
 
 
 class ParticipacaoInline(admin.TabularInline):
@@ -81,6 +102,22 @@ class PesquisaAdmin(admin.ModelAdmin):
         ("Encadeamento", {"fields": ["modo_treino", "treino", "requer"]}),
     ]
     readonly_fields = ["desbloqueada_em"]
+
+    # Campos que definem o estudo: editáveis enquanto ele é rascunho, fechados
+    # depois que a coleta abre. Alterá-los no meio da coleta muda o que está
+    # sendo medido sem deixar rastro, e é o furo que o registro de protocolo
+    # existe para fechar.
+    CAMPOS_TRAVAVEIS = [
+        "campos_exibicao", "itens_por_avaliador", "fracao_sobreposicao",
+        "fracao_reteste", "itens_ouro_por_avaliador", "semente", "cega_dupla",
+        "modo_treino", "estado",
+    ]
+
+    def get_readonly_fields(self, request, obj=None):
+        campos = list(super().get_readonly_fields(request, obj))
+        if obj and protocolo_travado(obj):
+            campos += self.CAMPOS_TRAVAVEIS
+        return campos
 
     @admin.display(description="itens")
     def total_itens(self, obj):
@@ -163,6 +200,9 @@ class PesquisaAdmin(admin.ModelAdmin):
             "abrir": abrir_coleta,
             "encerrar": encerrar_coleta,
             "reabrir": reabrir_coleta,
+            "destravar": lambda p: destravar_protocolo(
+                p, request.POST.get("justificativa", ""), request.user),
+            "retravar": lambda p: retravar_protocolo(p, request.user),
         }
         if request.method == "POST" and request.POST.get("acao") in operacoes:
             _relatar(request, None, operacoes[request.POST["acao"]](pesquisa))
@@ -175,6 +215,16 @@ class PesquisaAdmin(admin.ModelAdmin):
         n_atribuicoes = Atribuicao.objects.filter(participacao__pesquisa=pesquisa).count()
         diagnostico = diagnosticar_exibicao(pesquisa)
         campos_mortos = [c for c in diagnostico["campos"] if c["presentes"] == 0]
+
+        # Poder do desenho com os números reais desta pesquisa. Aqui, e não só
+        # no assistente, porque é aqui que o número de avaliadores já é
+        # conhecido — e é ele que decide quantos julgamentos cada população
+        # recebe.
+        n_populacoes = len(populacoes) or 1
+        julgamentos_por_populacao = (
+            pesquisa.itens_por_avaliador * n_avaliadores // n_populacoes
+        )
+        tabela_poder = estatistica.tabela_de_poder(julgamentos_por_populacao)
 
         verificacoes = [
             ("Roteiro definido", pesquisa.perguntas.exists(),
@@ -193,6 +243,9 @@ class PesquisaAdmin(admin.ModelAdmin):
             ("Duas ou mais populações", len(populacoes) >= 2,
              "Com uma população não há comparação — válido apenas para calibração.",
              not pesquisa.modo_treino),
+            ("Termo de consentimento definido", bool(pesquisa.termo_consentimento.strip()),
+             "Sem termo, o aceite do avaliador não fica registrado — exigência usual de "
+             "comitê de ética.", not pesquisa.modo_treino),
         ]
         return render(request, "admin/avaliacoes/painel.html", {
             **self.admin_site.each_context(request),
@@ -204,6 +257,11 @@ class PesquisaAdmin(admin.ModelAdmin):
             "diagnostico": diagnostico,
             "verificacoes": [v for v in verificacoes if v[3]],
             "pronta": all(ok for _, ok, _, aplicavel in verificacoes if aplicavel),
+            "protocolo_travado": protocolo_travado(pesquisa),
+            "protocolo_versoes": pesquisa.protocolo_versoes or [],
+            "protocolo_diferencas": diferencas_protocolo(pesquisa),
+            "tabela_poder": tabela_poder,
+            "julgamentos_por_populacao": julgamentos_por_populacao,
         })
 
     def view_itens_ouro(self, request, pk):
@@ -394,8 +452,10 @@ class PopulacaoAdmin(admin.ModelAdmin):
 
 @admin.register(Item)
 class ItemAdmin(admin.ModelAdmin):
-    list_display = ["chave_externa", "populacao", "e_ouro", "tem_explicacao", "acoes"]
-    list_filter = ["populacao__pesquisa", "populacao", "e_ouro"]
+    list_display = ["chave_externa", "populacao", "e_ouro", "tem_explicacao",
+                    "excluido", "motivo_exclusao", "acoes"]
+    list_filter = ["populacao__pesquisa", "populacao", "e_ouro", "excluido"]
+    list_editable = ["excluido", "motivo_exclusao"]
     search_fields = ["chave_externa", "chave_equivalencia"]
 
     @admin.display(boolean=True, description="explicação")
@@ -445,11 +505,23 @@ class ItemAdmin(admin.ModelAdmin):
         })
 
 
+@admin.register(ChecagemCegamento)
+class ChecagemCegamentoAdmin(admin.ModelAdmin):
+    list_display = ["participacao", "percebeu", "confianca", "respondida_em"]
+    list_filter = ["percebeu", "participacao__pesquisa"]
+    readonly_fields = ["participacao", "percebeu", "descricao", "confianca", "respondida_em"]
+
+
 @admin.register(Participacao)
 class ParticipacaoAdmin(admin.ModelAdmin):
-    list_display = ["avaliador", "pesquisa", "ativa", "e_especialista", "excluida", "progresso_texto"]
+    list_display = ["avaliador", "pesquisa", "ativa", "e_especialista", "excluida",
+                    "consentiu", "progresso_texto"]
     list_filter = ["pesquisa", "ativa", "e_especialista", "excluida"]
     list_editable = ["excluida"]
+
+    @admin.display(boolean=True, description="consentiu")
+    def consentiu(self, obj):
+        return obj.consentimento_em is not None
 
     @admin.display(description="progresso")
     def progresso_texto(self, obj):

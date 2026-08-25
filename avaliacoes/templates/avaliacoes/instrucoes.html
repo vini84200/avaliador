@@ -8,5 +8,20 @@
   em ordem sorteada, e você não saberá qual é qual — isso é intencional. Não é possível
   voltar a um item já enviado.
 </div>
-<a class="botao" href="{% url 'avaliar' pesquisa.slug %}">Começar</a>
+
+{% if precisa_consentir %}
+  <h2>Termo de consentimento</h2>
+  <div class="carta">{{ pesquisa.termo_consentimento|linebreaks }}</div>
+  <form method="post">{% csrf_token %}
+    <p>
+      <label>
+        <input type="checkbox" name="aceito" value="1">
+        Li o termo acima e concordo em participar.
+      </label>
+    </p>
+    <button type="submit" class="botao">Aceitar e começar</button>
+  </form>
+{% else %}
+  <a class="botao" href="{% url 'avaliar' pesquisa.slug %}">Começar</a>
+{% endif %}
 {% endblock %}

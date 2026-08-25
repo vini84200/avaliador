@@ -287,6 +287,20 @@ class ParametrosForm(forms.Form):
         required=False, min_value=0, label="Itens por população",
         help_text="Quantos sortear de cada arquivo. Vazio importa tudo.")
     cega_dupla = forms.BooleanField(required=False, initial=True, label="Análise cega")
+    termo_consentimento = forms.CharField(
+        widget=forms.Textarea(attrs={"rows": 4}), required=False,
+        label="Termo de consentimento",
+        help_text="Exibido antes do primeiro item; a fila só abre depois do aceite, que fica "
+                  "registrado com data. Vazio desliga a exigência — mas comitês de ética "
+                  "costumam pedir esse registro.")
+    checagem_cegamento = forms.BooleanField(
+        required=False, initial=True, label="Perguntar sobre cegamento ao fim",
+        help_text="Ao terminar a fila, o avaliador diz se percebeu agrupamentos entre os itens. "
+                  "Cegamento se mede, não se presume.")
+    avaliadores_previstos = forms.IntegerField(
+        required=False, min_value=1, initial=4, label="Avaliadores previstos",
+        help_text="Só para estimar o poder do desenho abaixo — não cria contas nem fica gravado "
+                  "na pesquisa.")
     chave_equivalencia = forms.CharField(
         required=False, label="Campo de equivalência",
         help_text="Campo que identifica o MESMO objeto em populações diferentes. Impede que um "

@@ -15,6 +15,7 @@ errado. Nada vira pesquisa antes da última etapa.
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
 
+from . import estatistica
 from .forms import (
     CampoExibicaoFormSet, EnvioDadosForm, ParametrosForm, PerguntaFormSet, RotuloFormSet,
 )
@@ -255,12 +256,30 @@ def parametros(request, pk, admin_site):
     chaves = sorted({
         c["chave"] for c in (rascunho.definicao.get("campos_detectados") or [])
     })
+
+    # Poder estimado com os valores atualmente no formulário. Mostrar isso aqui,
+    # e não só depois, é o que torna o dimensionamento parte da decisão — uma
+    # tabela num manual à parte é fácil demais de pular.
+    tabela_poder = []
+    julgamentos_por_populacao = 0
+    n_populacoes = rascunho.populacoes.count() or 1
+    base = formulario.data if formulario.is_bound else guardados
+    try:
+        itens = int(base.get("itens_por_avaliador") or 60)
+        avaliadores = int(base.get("avaliadores_previstos") or 4)
+        julgamentos_por_populacao = itens * avaliadores // n_populacoes
+        tabela_poder = estatistica.tabela_de_poder(julgamentos_por_populacao)
+    except (TypeError, ValueError):
+        pass
+
     return render(request, "admin/avaliacoes/assistente/parametros.html", {
         **admin_site.each_context(request),
         "title": f"{rascunho.nome} — parâmetros",
         **_contexto(rascunho, "parametros"),
         "form": formulario,
         "chaves": chaves,
+        "tabela_poder": tabela_poder,
+        "julgamentos_por_populacao": julgamentos_por_populacao,
     })
 
 
@@ -314,7 +333,8 @@ def _materializar(rascunho):
         ],
         **{c: parametros_salvos[c] for c in (
             "itens_por_avaliador", "fracao_sobreposicao", "fracao_reteste",
-            "itens_ouro_por_avaliador", "semente", "cega_dupla") if c in parametros_salvos},
+            "itens_ouro_por_avaliador", "semente", "cega_dupla",
+            "termo_consentimento", "checagem_cegamento") if c in parametros_salvos},
     }
     pesquisa = criar_pesquisa_de_definicao(definicao)
 

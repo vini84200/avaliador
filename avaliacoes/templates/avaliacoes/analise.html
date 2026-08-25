@@ -45,7 +45,13 @@
 </div>
 {% endif %}
 
-<p><a class="botao secundario" href="{% url 'exportar' pesquisa.slug %}">Exportar CSV (formato longo)</a></p>
+<p>
+  <a class="botao secundario" href="{% url 'exportar' pesquisa.slug %}">Exportar CSV (formato longo)</a>
+  <a class="botao secundario" href="{% url 'exportar_script' pesquisa.slug %}">Script de análise (R)</a>
+</p>
+<p class="sub">Os testes acima tratam as observações como independentes, e elas não são — cada
+avaliador julga dezenas de itens. A conclusão de um estudo publicável sai do modelo ordinal
+misto do script, rodado sobre o CSV.</p>
 
 {% for bloco in perguntas %}
 <h2>{{ bloco.pergunta.texto }}</h2>
@@ -117,9 +123,17 @@
       de {{ linha.rendimento.total_populacao }} · precisão {{ linha.rendimento.proporcao }}</span></div>
   {% endif %}{% endfor %}
 
+  {% if bloco.grafico %}
+    <div class="rolagem" style="margin:1rem 0 .3rem">{{ bloco.grafico|safe }}</div>
+    <p class="sub" style="margin:0">Distribuição das respostas, com o ponto neutro dividido ao
+    meio. Duas populações podem ter a mesma mediana e discordâncias bem diferentes — a forma
+    da distribuição é o que mostra isso.</p>
+  {% endif %}
+
   <p style="margin:1.2rem 0 0;font-size:.9rem">
     <strong>Concordância entre avaliadores (α de Krippendorff):</strong>
     {% if bloco.alpha is not None %}{{ bloco.alpha }}{% else %}—{% endif %}
+    {% if bloco.alpha_ic %}<span class="sub">[{{ bloco.alpha_ic.0 }}, {{ bloco.alpha_ic.1 }}]</span>{% endif %}
     — {{ bloco.alpha_leitura }}
     <span class="sub">({{ bloco.itens_sobrepostos }} itens com dois ou mais julgamentos)</span>
   </p>
@@ -190,9 +204,35 @@
 </div>
 {% endfor %}
 
+{% if checagem_cegamento %}
+<div class="carta">
+  <strong>Checagem de cegamento</strong>
+  <p class="sub" style="font-size:.85rem;margin:.2rem 0 .6rem">O que os avaliadores declararam
+  perceber sobre a origem dos itens, perguntado ao fim da fila. Cegamento não se presume
+  intacto — mede-se, e o resultado é reportado junto das conclusões.</p>
+  <div style="font-size:.9rem">
+    <strong>{{ checagem_cegamento.perceberam }}</strong> de
+    {{ checagem_cegamento.n }} avaliadores ({{ checagem_cegamento.taxa }}%) disseram perceber
+    agrupamentos{% if checagem_cegamento.confianca_mediana %} — confiança mediana
+    {{ checagem_cegamento.confianca_mediana }} de 5{% endif %}.
+  </div>
+  {% for relato in checagem_cegamento.relatos %}
+    <div style="font-size:.9rem;margin-top:.5rem">
+      <strong>{{ relato.avaliador }}</strong>
+      <span class="sub">(confiança {{ relato.confianca }})</span>:
+      {{ relato.descricao }}
+    </div>
+  {% endfor %}
+  <p class="sub" style="margin:.6rem 0 0">É percepção autodeclarada, não um índice formal de
+  cegamento: mede se alguém achou que notou padrões, não se acertaria a origem.</p>
+</div>
+{% endif %}
+
 {% if perguntas_sem_exclusao %}
 <h2>Análise sem exclusões (paralela)</h2>
 <div class="carta">
+  {% if itens_excluidos %}<p class="sub" style="margin:0 0 .6rem">Inclui
+  {{ itens_excluidos }} item(ns) excluído(s) da análise primária.</p>{% endif %}
   {% for bloco in perguntas_sem_exclusao %}
     <div style="margin-bottom:.8rem"><strong>{{ bloco.pergunta.texto }}</strong>
     {% for linha in bloco.por_populacao %}

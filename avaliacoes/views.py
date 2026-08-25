@@ -15,9 +15,12 @@ from django.utils import timezone
 
 from .amostragem import proxima_atribuicao
 from .analise import montar_analise
-from .exportacao import exportar_respostas_csv
+from .exportacao import exportar_respostas_csv, gerar_script_analise
 from .servicos import campos_para_exibir as _campos_para_exibir
-from .models import Participacao, Pergunta, Pesquisa, Resposta, RespostaPergunta, RespostaRotulo
+from .models import (
+    ChecagemCegamento, Participacao, Pergunta, Pesquisa, Resposta,
+    RespostaPergunta, RespostaRotulo,
+)
 
 
 # Ordem de apresentação: o que dá para fazer agora vem primeiro, o que está
@@ -70,9 +73,30 @@ def painel(request):
 
 @login_required
 def instrucoes(request, slug):
+    """Instruções e, quando a pesquisa exige, o termo de consentimento.
+
+    O aceite fica aqui e não numa tela à parte porque é aqui que o avaliador
+    lê o que vai fazer — consentir sem ter lido o que se consente não é
+    consentimento.
+    """
     pesquisa = get_object_or_404(Pesquisa, slug=slug)
-    get_object_or_404(Participacao, pesquisa=pesquisa, avaliador=request.user, ativa=True)
-    return render(request, "avaliacoes/instrucoes.html", {"pesquisa": pesquisa})
+    participacao = get_object_or_404(
+        Participacao, pesquisa=pesquisa, avaliador=request.user, ativa=True)
+
+    precisa_consentir = bool(pesquisa.termo_consentimento.strip()) and not participacao.consentimento_em
+
+    if request.method == "POST" and precisa_consentir:
+        if not request.POST.get("aceito"):
+            messages.error(request, "É preciso marcar o aceite para começar.")
+        else:
+            participacao.consentimento_em = timezone.now()
+            participacao.save(update_fields=["consentimento_em"])
+            return redirect("avaliar", slug=slug)
+
+    return render(request, "avaliacoes/instrucoes.html", {
+        "pesquisa": pesquisa,
+        "precisa_consentir": precisa_consentir,
+    })
 
 
 @login_required
@@ -83,6 +107,13 @@ def avaliar(request, slug):
     if pesquisa.estado != Pesquisa.Estado.COLETA:
         messages.info(request, "Esta pesquisa não está em coleta.")
         return redirect("painel")
+
+    # O aceite vem antes de qualquer item: um julgamento coletado sem
+    # consentimento registrado não pode ser usado, e descobrir isso depois
+    # significaria descartar o trabalho já feito.
+    if pesquisa.termo_consentimento.strip() and not participacao.consentimento_em:
+        messages.info(request, "Leia e aceite o termo de consentimento antes de começar.")
+        return redirect("instrucoes", slug=slug)
 
     pendente = participacao.treino_pendente()
     if pendente is not None:
@@ -103,7 +134,7 @@ def avaliar(request, slug):
 
     atribuicao = proxima_atribuicao(participacao)
     if atribuicao is None:
-        return render(request, "avaliacoes/concluido.html", {"pesquisa": pesquisa})
+        return _fim_da_fila(request, pesquisa, participacao)
 
     resposta, _ = Resposta.objects.get_or_create(
         atribuicao=atribuicao, defaults={"aberta_em": timezone.now()}
@@ -141,6 +172,32 @@ def avaliar(request, slug):
         "total": total,
         "percentual": round(100 * feitas / total) if total else 0,
     })
+
+
+def _fim_da_fila(request, pesquisa, participacao):
+    """Fecha a participação — com a checagem de cegamento, quando ela é pedida.
+
+    A pergunta só aparece aqui, no fim: feita antes, ensinaria o avaliador a
+    procurar agrupamentos que ele não procuraria sozinho, e passaria a criar a
+    percepção que pretendia medir.
+    """
+    if not pesquisa.checagem_cegamento or hasattr(participacao, "checagem_cegamento"):
+        return render(request, "avaliacoes/concluido.html", {"pesquisa": pesquisa})
+
+    if request.method == "POST":
+        try:
+            confianca = min(5, max(1, int(request.POST.get("confianca") or 1)))
+        except ValueError:
+            confianca = 1
+        ChecagemCegamento.objects.create(
+            participacao=participacao,
+            percebeu=request.POST.get("percebeu") == "sim",
+            descricao=(request.POST.get("descricao") or "")[:5000],
+            confianca=confianca,
+        )
+        return render(request, "avaliacoes/concluido.html", {"pesquisa": pesquisa})
+
+    return render(request, "avaliacoes/checagem_cegamento.html", {"pesquisa": pesquisa})
 
 
 @transaction.atomic
@@ -264,4 +321,13 @@ def exportar(request, slug):
     conteudo = exportar_respostas_csv(pesquisa)
     resposta = HttpResponse(conteudo, content_type="text/csv; charset=utf-8")
     resposta["Content-Disposition"] = f'attachment; filename="respostas_{pesquisa.slug}.csv"'
+    return resposta
+
+
+@user_passes_test(lambda u: u.is_staff)
+def exportar_script(request, slug):
+    """Script R da análise confirmatória, pronto para rodar ao lado do CSV."""
+    pesquisa = get_object_or_404(Pesquisa, slug=slug)
+    resposta = HttpResponse(gerar_script_analise(pesquisa), content_type="text/plain")
+    resposta["Content-Disposition"] = f'attachment; filename="analise_{pesquisa.slug}.R"'
     return resposta

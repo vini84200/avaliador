@@ -248,6 +248,42 @@ class TestesCegamento(BaseComPesquisa):
         self.assertIn("sistema-", exportar_respostas_csv(self.pesquisa))
 
 
+class TestesExportacao(BaseComPesquisa):
+    """O CSV é a porta para a análise confirmatória — e não pode furar o cegamento."""
+
+    def test_colunas_de_exclusao_saem_sem_revelar_populacao(self):
+        from .exportacao import exportar_respostas_csv
+
+        self.montar(n_avaliadores=1)
+        sortear(self.pesquisa)
+        atribuicao = self.participacoes[0].atribuicoes.first()
+        resposta = Resposta.objects.create(atribuicao=atribuicao)
+        RespostaPergunta.objects.create(resposta=resposta, pergunta=self.pergunta, valor=4)
+        resposta.marcar_enviada()
+
+        csv = exportar_respostas_csv(self.pesquisa)
+        self.assertIn("item_excluido", csv)
+        self.assertIn("participacao_excluida", csv)
+        for populacao in self.populacoes:
+            self.assertNotIn(populacao.nome, csv, "o CSV cego revelou o nome da população")
+
+    def test_script_de_analise_filtra_o_que_nao_entra(self):
+        from .exportacao import gerar_script_analise
+
+        self.montar()
+        script = gerar_script_analise(self.pesquisa)
+        # Sem estes filtros, o modelo incluiria julgamentos que não medem a
+        # população — e ninguém perceberia lendo a saída.
+        self.assertIn('tipo_atribuicao == "normal"', script)
+        self.assertIn("item_ouro == 0", script)
+        self.assertIn("item_excluido == 0", script)
+        self.assertIn("participacao_excluida == 0", script)
+        # E o modelo é o misto, com os dois efeitos aleatórios cruzados.
+        self.assertIn("(1|avaliador)", script)
+        self.assertIn("(1|item)", script)
+        self.assertIn(self.pergunta.codigo, script)
+
+
 class TestesTreino(BaseComPesquisa):
     def _montar_treino(self):
         self.montar(n_avaliadores=1)
@@ -1325,3 +1361,271 @@ class TestesPoderEIntervalos(TestCase):
         baixo, alto = estatistica.ic_alpha_krippendorff({1: [3, 4], 2: [2, 2]})
         self.assertIsNone(baixo)
         self.assertIsNone(alto)
+
+
+class TestesProtocoloRegistrado(BaseComPesquisa):
+    """O roteiro não pode mudar durante a coleta sem deixar rastro.
+
+    Um roteiro editado no meio da coleta invalida a comparação entre quem
+    respondeu antes e depois da edição — e, sem registro, ninguém saberia que
+    isso aconteceu.
+    """
+
+    def _pesquisador(self):
+        from django.contrib.auth.models import Group
+
+        usuario = get_user_model().objects.create_user("pesq_prot", password="senha-de-teste-123")
+        usuario.is_staff = True
+        usuario.save()
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
+        cliente = Client()
+        cliente.login(username="pesq_prot", password="senha-de-teste-123")
+        return usuario, cliente
+
+    def test_abrir_coleta_registra_a_primeira_versao(self):
+        from .servicos import abrir_coleta
+
+        self.montar()
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save()
+        sortear(self.pesquisa)
+
+        abrir_coleta(self.pesquisa)
+        self.pesquisa.refresh_from_db()
+
+        self.assertEqual(len(self.pesquisa.protocolo_versoes), 1)
+        registrado = self.pesquisa.protocolo_versoes[0]["protocolo"]
+        self.assertEqual(registrado["semente"], self.pesquisa.semente)
+        self.assertEqual([p["codigo"] for p in registrado["perguntas"]], ["nota"])
+
+    def test_roteiro_fica_somente_leitura_durante_a_coleta(self):
+        from .servicos import protocolo_travado
+
+        self.montar()  # já nasce em coleta
+        self.assertTrue(protocolo_travado(self.pesquisa))
+
+        _, cliente = self._pesquisador()
+        corpo = cliente.get(
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/change/").content.decode()
+        # O campo da semente não pode estar editável: mudá-la agora refaria o
+        # sorteio sob os avaliadores que já responderam.
+        self.assertNotIn('name="semente"', corpo,
+                         "a semente continua editável com a coleta aberta")
+
+    def test_rascunho_permanece_editavel(self):
+        from .servicos import protocolo_travado
+
+        self.montar()
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save()
+        self.assertFalse(protocolo_travado(self.pesquisa),
+                         "estudo em montagem não pode estar travado")
+
+    def test_destravar_exige_justificativa(self):
+        from .servicos import destravar_protocolo
+
+        self.montar()
+        resultado = destravar_protocolo(self.pesquisa, "", None)
+        self.assertEqual(resultado[0][0], "erro")
+        self.pesquisa.refresh_from_db()
+        self.assertFalse(self.pesquisa.protocolo_destravado)
+
+        destravar_protocolo(self.pesquisa, "Erro de digitação na âncora do ponto 3.", None)
+        self.pesquisa.refresh_from_db()
+        self.assertTrue(self.pesquisa.protocolo_destravado)
+
+    def test_alteracao_justificada_vira_nova_versao_sem_apagar_a_anterior(self):
+        from .servicos import destravar_protocolo, registrar_protocolo, retravar_protocolo
+
+        self.montar()
+        registrar_protocolo(self.pesquisa)
+        self.assertEqual(len(self.pesquisa.protocolo_versoes), 1)
+
+        destravar_protocolo(self.pesquisa, "Âncora do ponto 3 estava ambígua.", None)
+        self.pergunta.ajuda = "3 = parcialmente correto, com ressalva registrada."
+        self.pergunta.save()
+
+        retravar_protocolo(self.pesquisa)
+        self.pesquisa.refresh_from_db()
+
+        self.assertEqual(len(self.pesquisa.protocolo_versoes), 2)
+        self.assertFalse(self.pesquisa.protocolo_destravado)
+        self.assertEqual(self.pesquisa.protocolo_versoes[1]["justificativa"],
+                         "Âncora do ponto 3 estava ambígua.")
+        # A versão original continua disponível: o relatório final precisa
+        # apresentar a análise segundo cada uma.
+        self.assertEqual(self.pesquisa.protocolo_versoes[0]["protocolo"]["perguntas"][0]["ajuda"], "")
+
+    def test_retravar_sem_mudanca_nao_cria_versao(self):
+        from .servicos import destravar_protocolo, registrar_protocolo, retravar_protocolo
+
+        self.montar()
+        registrar_protocolo(self.pesquisa)
+        destravar_protocolo(self.pesquisa, "Vou revisar o roteiro.", None)
+        retravar_protocolo(self.pesquisa)
+        self.pesquisa.refresh_from_db()
+        self.assertEqual(len(self.pesquisa.protocolo_versoes), 1,
+                         "registrou versão nova sem nada ter mudado")
+
+    def test_diferencas_apontam_o_que_mudou(self):
+        from .servicos import diferencas_protocolo, registrar_protocolo
+
+        self.montar()
+        registrar_protocolo(self.pesquisa)
+        self.pesquisa.itens_por_avaliador = 99
+        self.pesquisa.save()
+
+        diferencas = diferencas_protocolo(self.pesquisa)
+        self.assertTrue(any("itens_por_avaliador" in d for d in diferencas), diferencas)
+
+
+class TestesConsentimento(BaseComPesquisa):
+    """Julgamento coletado sem consentimento registrado não pode ser usado."""
+
+    def test_sem_termo_configurado_nada_bloqueia(self):
+        self.montar(n_avaliadores=1)
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        resposta = cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+        self.assertEqual(resposta.status_code, 200)
+
+    def test_com_termo_a_fila_so_abre_apos_o_aceite(self):
+        self.montar(n_avaliadores=1)
+        self.pesquisa.termo_consentimento = "Sua participação é voluntária."
+        self.pesquisa.save()
+        sortear(self.pesquisa)
+
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        resposta = cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+        self.assertRedirects(resposta, f"/p/{self.pesquisa.slug}/instrucoes/")
+
+        # Enviar sem marcar o aceite não vale como consentimento.
+        cliente.post(f"/p/{self.pesquisa.slug}/instrucoes/", {})
+        participacao = self.participacoes[0]
+        participacao.refresh_from_db()
+        self.assertIsNone(participacao.consentimento_em)
+
+        cliente.post(f"/p/{self.pesquisa.slug}/instrucoes/", {"aceito": "1"})
+        participacao.refresh_from_db()
+        self.assertIsNotNone(participacao.consentimento_em)
+        self.assertEqual(cliente.get(f"/p/{self.pesquisa.slug}/avaliar/").status_code, 200)
+
+    def test_o_termo_aparece_na_tela_de_instrucoes(self):
+        self.montar(n_avaliadores=1)
+        self.pesquisa.termo_consentimento = "Você pode desistir a qualquer momento."
+        self.pesquisa.save()
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        corpo = cliente.get(f"/p/{self.pesquisa.slug}/instrucoes/").content.decode()
+        self.assertIn("Você pode desistir a qualquer momento.", corpo)
+        self.assertIn('name="aceito"', corpo)
+
+
+class TestesExclusaoDeItem(BaseComPesquisa):
+    """Um item ruim sai da análise sem sumir do registro."""
+
+    def _responder_tudo(self, nota_por_codigo):
+        for participacao in self.participacoes:
+            for atribuicao in participacao.atribuicoes.filter(tipo=Atribuicao.Tipo.NORMAL):
+                r = Resposta.objects.create(atribuicao=atribuicao)
+                RespostaPergunta.objects.create(
+                    resposta=r, pergunta=self.pergunta,
+                    valor=nota_por_codigo[atribuicao.item.populacao.codigo],
+                )
+                r.marcar_enviada()
+
+    def test_item_excluido_sai_da_primaria_e_a_paralela_aparece(self):
+        from .analise import montar_analise
+
+        self.montar()
+        sortear(self.pesquisa)
+        self._responder_tudo({"A": 5, "B": 1})
+
+        antes = montar_analise(self.pesquisa)
+        self.assertIsNone(antes["perguntas_sem_exclusao"],
+                          "sem exclusões, a análise paralela não deve existir")
+        n_antes = antes["perguntas"][0]["por_populacao"][0]["n"]
+
+        # Um item que de fato foi julgado — excluir um que ninguém viu não
+        # mudaria número algum, e o teste passaria sem testar nada.
+        alvo = Item.objects.filter(
+            populacao=self.populacoes[0], e_ouro=False,
+            atribuicoes__resposta__enviada_em__isnull=False,
+        ).distinct().first()
+        self.assertIsNotNone(alvo)
+        alvo.excluido = True
+        alvo.motivo_exclusao = "Registro corrompido na importação."
+        alvo.save()
+
+        depois = montar_analise(self.pesquisa)
+        self.assertLess(depois["perguntas"][0]["por_populacao"][0]["n"], n_antes)
+        self.assertIsNotNone(depois["perguntas_sem_exclusao"],
+                             "a análise sem exclusões precisa rodar em paralelo")
+        self.assertEqual(depois["itens_excluidos"], 1)
+        # E o item continua no banco, com o motivo registrado.
+        alvo.refresh_from_db()
+        self.assertIn("corrompido", alvo.motivo_exclusao)
+
+
+class TestesChecagemDeCegamento(BaseComPesquisa):
+    """Cegamento se mede ao fim da fila, não se presume."""
+
+    def _responder_a_fila_toda(self, cliente):
+        while True:
+            resposta = cliente.get(f"/p/{self.pesquisa.slug}/avaliar/")
+            corpo = resposta.content.decode()
+            if "pergunta_" not in corpo:
+                return corpo
+            cliente.post(f"/p/{self.pesquisa.slug}/avaliar/",
+                         {f"pergunta_{self.pergunta.id}": "4"})
+
+    def test_desligada_a_fila_termina_direto(self):
+        self.montar(n_avaliadores=1, itens_por_avaliador=3, itens_ouro_por_avaliador=0,
+                    fracao_reteste=0, fracao_sobreposicao=0)
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        self.assertIn("Fila concluída", self._responder_a_fila_toda(cliente))
+
+    def test_ligada_pergunta_ao_fim_e_grava(self):
+        from .models import ChecagemCegamento
+
+        self.montar(n_avaliadores=1, itens_por_avaliador=3, itens_ouro_por_avaliador=0,
+                    fracao_reteste=0, fracao_sobreposicao=0, checagem_cegamento=True)
+        sortear(self.pesquisa)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+
+        corpo = self._responder_a_fila_toda(cliente)
+        self.assertIn("percebeu", corpo, "a checagem de cegamento não apareceu ao fim da fila")
+
+        cliente.post(f"/p/{self.pesquisa.slug}/avaliar/", {
+            "percebeu": "sim", "descricao": "Um grupo tinha respostas bem mais longas.",
+            "confianca": "4",
+        })
+        checagem = ChecagemCegamento.objects.get(participacao=self.participacoes[0])
+        self.assertTrue(checagem.percebeu)
+        self.assertEqual(checagem.confianca, 4)
+
+        # E respondida uma vez, não é perguntada de novo.
+        self.assertIn("Fila concluída",
+                      cliente.get(f"/p/{self.pesquisa.slug}/avaliar/").content.decode())
+
+    def test_resumo_chega_na_analise(self):
+        from .analise import montar_analise
+        from .models import ChecagemCegamento
+
+        self.montar(n_avaliadores=2, checagem_cegamento=True)
+        ChecagemCegamento.objects.create(
+            participacao=self.participacoes[0], percebeu=True,
+            descricao="Estilo diferente entre os grupos.", confianca=3)
+        ChecagemCegamento.objects.create(
+            participacao=self.participacoes[1], percebeu=False, confianca=1)
+
+        resumo = montar_analise(self.pesquisa)["checagem_cegamento"]
+        self.assertEqual(resumo["n"], 2)
+        self.assertEqual(resumo["perceberam"], 1)
+        self.assertEqual(resumo["taxa"], 50.0)
+        self.assertEqual(len(resumo["relatos"]), 1)

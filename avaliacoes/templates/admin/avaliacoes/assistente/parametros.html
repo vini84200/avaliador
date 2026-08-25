@@ -4,6 +4,26 @@
   {{ form.as_p }}
   <p><input type="submit" value="Continuar" class="default"></p>
 </form>
+{% if tabela_poder %}
+<div class="carta" style="margin-top:1rem">
+  <strong>Poder do desenho</strong>
+  <p class="dica" style="margin:.2rem 0 .6rem">Com estes valores, cada população receberia cerca
+  de <strong>{{ julgamentos_por_populacao }}</strong> julgamentos, e a chance de detectar uma
+  diferença real de cada magnitude seria:</p>
+  <table>
+    <thead><tr><th>Magnitude (δ de Cliff)</th><th>Poder aproximado</th></tr></thead>
+    <tbody>
+      {% for linha in tabela_poder %}
+        <tr><td>{{ linha.rotulo }} ({{ linha.delta }})</td><td>{{ linha.poder }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="dica" style="margin:.6rem 0 0">Recarregue esta etapa depois de mudar os valores para
+  ver o efeito. Poder baixo significa que o estudo não conseguiria enxergar a diferença — não
+  que ela não exista.</p>
+</div>
+{% endif %}
+
 {% if chaves %}
 <p class="dica">Campos disponíveis para identificador e equivalência:
   {% for c in chaves %}<code>{{ c }}</code>{% if not forloop.last %}, {% endif %}{% endfor %}</p>

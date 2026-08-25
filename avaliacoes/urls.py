@@ -9,4 +9,5 @@ urlpatterns = [
     path("p/<slug:slug>/analise/", views.analise, name="analise"),
     path("p/<slug:slug>/analise/desbloquear/", views.desbloquear, name="desbloquear"),
     path("p/<slug:slug>/analise/exportar/", views.exportar, name="exportar"),
+    path("p/<slug:slug>/analise/script/", views.exportar_script, name="exportar_script"),
 ]

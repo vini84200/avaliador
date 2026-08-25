@@ -74,6 +74,78 @@
 já sabe a que população eles pertencem. O código opaco (A, B, C) fica restrito à tela de análise,
 que é onde o cegamento importa — e por isso ele não é exibido aqui.</p>
 
+<h2>Poder do desenho</h2>
+<div class="carta">
+  {% if tabela_poder %}
+    <p style="margin:0 0 .6rem">Com <strong>{{ julgamentos_por_populacao }}</strong> julgamentos
+    por população, a chance de detectar uma diferença real de cada magnitude:</p>
+    <table>
+      <thead><tr><th>Magnitude (δ de Cliff)</th><th>Poder aproximado</th></tr></thead>
+      <tbody>
+        {% for linha in tabela_poder %}
+          <tr><td>{{ linha.rotulo }} ({{ linha.delta }})</td><td>{{ linha.poder }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="dica" style="margin:.6rem 0 0">Poder baixo não significa que não há diferença —
+    significa que este estudo não conseguiria vê-la. Um resultado não significante com poder
+    baixo é inconclusivo, não é evidência de equivalência.</p>
+  {% else %}
+    <p style="margin:0" class="dica">O poder é estimado quando houver avaliadores incluídos e
+    populações com itens.</p>
+  {% endif %}
+</div>
+
+<h2>Protocolo</h2>
+<div class="carta">
+  {% if protocolo_versoes %}
+    <p style="margin:0 0 .6rem">
+      Registrado em <strong>{{ protocolo_versoes|length }}</strong> versão(ões).
+      {% if protocolo_travado %}
+        Roteiro e parâmetros estão <strong>travados</strong>.
+      {% else %}
+        Roteiro e parâmetros estão <strong>destravados</strong> para alteração.
+      {% endif %}
+    </p>
+
+    <ol style="margin:0 0 .8rem; padding-left:1.2rem">
+      {% for versao in protocolo_versoes %}
+        <li>{{ versao.em|slice:":16" }}
+          {% if versao.por %}· {{ versao.por }}{% endif %}
+          {% if versao.justificativa %}— {{ versao.justificativa }}{% endif %}</li>
+      {% endfor %}
+    </ol>
+
+    {% if protocolo_diferencas %}
+      <p class="dica" style="margin:0 0 .4rem">Mudanças ainda não registradas:</p>
+      <ul style="margin:0 0 .8rem; padding-left:1.2rem">
+        {% for diferenca in protocolo_diferencas %}<li><code>{{ diferenca }}</code></li>{% endfor %}
+      </ul>
+    {% endif %}
+
+    {% if protocolo_travado %}
+      <form method="post">{% csrf_token %}
+        <p style="margin:0 0 .4rem">
+          <label for="justificativa">Alterar o protocolo durante a coleta exige justificativa —
+          ela vai para o histórico, e o relatório final deve apresentar a análise segundo cada
+          versão.</label>
+        </p>
+        <textarea id="justificativa" name="justificativa" rows="2" required
+                  style="width:100%; margin-bottom:.4rem"
+                  placeholder="Por que o protocolo precisa mudar agora?"></textarea>
+        <button type="submit" name="acao" value="destravar" class="button">Destravar protocolo</button>
+      </form>
+    {% else %}
+      <form method="post">{% csrf_token %}
+        <button type="submit" name="acao" value="retravar" class="default">Travar protocolo</button>
+      </form>
+    {% endif %}
+  {% else %}
+    <p style="margin:0" class="dica">O protocolo é registrado e travado quando a coleta abre.
+    Enquanto a pesquisa é rascunho, roteiro e parâmetros seguem livremente editáveis.</p>
+  {% endif %}
+</div>
+
 <h2>Ações</h2>
 <p class="barra-acoes">
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_previa' pesquisa.pk %}">Ver prévia do item</a>

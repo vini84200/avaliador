@@ -16,7 +16,8 @@ from .models import Item, Pergunta, Pesquisa, Populacao, Rotulo
 CAMPOS_DA_PESQUISA = (
     "descricao", "instrucoes", "campos_exibicao", "itens_por_avaliador",
     "fracao_sobreposicao", "fracao_reteste", "itens_ouro_por_avaliador",
-    "semente", "cega_dupla", "modo_treino",
+    "semente", "cega_dupla", "modo_treino", "termo_consentimento",
+    "checagem_cegamento",
 )
 
 
@@ -303,6 +304,11 @@ def abrir_coleta(pesquisa):
                           "Aberta SEM itens-ouro — não haverá controle de atenção dos avaliadores."))
     pesquisa.estado = pesquisa.Estado.COLETA
     pesquisa.save(update_fields=["estado"])
+    if not pesquisa.protocolo_versoes:
+        registrar_protocolo(pesquisa, justificativa="", usuario=None)
+        mensagens.append(("sucesso",
+                          "Protocolo registrado (versão 1) e travado. Alterá-lo agora exige "
+                          "justificativa escrita, que fica no histórico."))
     mensagens.append(("sucesso", "Coleta aberta. Os avaliadores já podem começar."))
     return mensagens
 
@@ -321,3 +327,124 @@ def reabrir_coleta(pesquisa):
     pesquisa.estado = pesquisa.Estado.COLETA
     pesquisa.save(update_fields=["estado"])
     return [("aviso", "Coleta reaberta. As respostas já enviadas foram preservadas.")]
+
+
+# Registro do protocolo. Um roteiro editado no meio da coleta invalida a
+# comparação entre quem respondeu antes e depois da edição, e não deixa rastro
+# algum de que isso aconteceu. Aqui a edição continua possível — alterações de
+# protocolo são legítimas quando documentadas — mas passa a exigir justificativa
+# e a ficar registrada, para que o relatório final possa apresentar as duas
+# versões, como o protocolo exige.
+
+CAMPOS_DO_PROTOCOLO = (
+    "campos_exibicao", "itens_por_avaliador", "fracao_sobreposicao",
+    "fracao_reteste", "itens_ouro_por_avaliador", "semente", "cega_dupla",
+)
+
+
+def snapshot_protocolo(pesquisa):
+    """O roteiro e os parâmetros de sorteio, no formato em que são comparados."""
+    return {
+        **{campo: getattr(pesquisa, campo) for campo in CAMPOS_DO_PROTOCOLO},
+        "perguntas": [
+            {"codigo": p.codigo, "texto": p.texto, "tipo": p.tipo,
+             "ajuda": p.ajuda, "opcoes": p.opcoes, "obrigatoria": p.obrigatoria}
+            for p in pesquisa.perguntas.all()
+        ],
+        "rotulos": [
+            {"codigo": r.codigo, "nome": r.nome, "descricao": r.descricao,
+             "gravidade": r.gravidade}
+            for r in pesquisa.rotulos.all()
+        ],
+    }
+
+
+def registrar_protocolo(pesquisa, justificativa="", usuario=None):
+    """Anexa a versão atual ao histórico e trava a edição."""
+    from django.utils import timezone
+
+    pesquisa.protocolo_versoes = list(pesquisa.protocolo_versoes or []) + [{
+        "em": timezone.now().isoformat(),
+        "por": usuario.get_username() if usuario else "",
+        "justificativa": justificativa,
+        "protocolo": snapshot_protocolo(pesquisa),
+    }]
+    pesquisa.protocolo_destravado = False
+    pesquisa.protocolo_justificativa_pendente = ""
+    pesquisa.save(update_fields=[
+        "protocolo_versoes", "protocolo_destravado", "protocolo_justificativa_pendente",
+    ])
+
+
+def protocolo_travado(pesquisa):
+    """Roteiro e parâmetros estão somente-leitura?
+
+    Em rascunho nada trava: o estudo ainda está sendo montado. Depois que a
+    coleta abre, trava — salvo destravamento explícito e justificado.
+    """
+    return (
+        pesquisa.estado != pesquisa.Estado.RASCUNHO
+        and not pesquisa.protocolo_destravado
+    )
+
+
+def destravar_protocolo(pesquisa, justificativa="", usuario=None):
+    """Libera a edição do roteiro, exigindo o porquê por escrito."""
+    justificativa = (justificativa or "").strip()
+    if not justificativa:
+        return [("erro",
+                 "Destravar o protocolo exige justificativa escrita — é ela que permite "
+                 "reportar depois o que mudou e por quê.")]
+    if pesquisa.estado == pesquisa.Estado.RASCUNHO:
+        return [("aviso", "Pesquisa em rascunho: o protocolo já é editável.")]
+    pesquisa.protocolo_destravado = True
+    pesquisa.protocolo_justificativa_pendente = justificativa[:500]
+    pesquisa.save(update_fields=["protocolo_destravado", "protocolo_justificativa_pendente"])
+    return [("aviso",
+             "Protocolo destravado. Faça as alterações e trave de volta — a nova versão só "
+             "entra no histórico ao travar.")]
+
+
+def retravar_protocolo(pesquisa, usuario=None):
+    """Fecha a edição, gravando uma versão nova apenas se algo de fato mudou."""
+    if not pesquisa.protocolo_destravado:
+        return [("aviso", "O protocolo já está travado.")]
+
+    justificativa = pesquisa.protocolo_justificativa_pendente
+    if not diferencas_protocolo(pesquisa):
+        pesquisa.protocolo_destravado = False
+        pesquisa.protocolo_justificativa_pendente = ""
+        pesquisa.save(update_fields=["protocolo_destravado", "protocolo_justificativa_pendente"])
+        return [("sucesso", "Protocolo travado de volta. Nada havia mudado.")]
+
+    registrar_protocolo(pesquisa, justificativa=justificativa, usuario=usuario)
+    versao = len(pesquisa.protocolo_versoes)
+    return [("sucesso",
+             f"Protocolo travado como versão {versao}. As versões anteriores seguem no "
+             f"histórico — o relatório final deve apresentar a análise segundo cada uma.")]
+
+
+def diferencas_protocolo(pesquisa):
+    """O que mudou entre a última versão registrada e o estado atual."""
+    versoes = pesquisa.protocolo_versoes or []
+    if not versoes:
+        return []
+    anterior = versoes[-1].get("protocolo") or {}
+    atual = snapshot_protocolo(pesquisa)
+
+    diferencas = []
+    for campo in CAMPOS_DO_PROTOCOLO:
+        if anterior.get(campo) != atual.get(campo):
+            diferencas.append(f"{campo}: {anterior.get(campo)!r} → {atual.get(campo)!r}")
+
+    for bloco, chave in (("perguntas", "codigo"), ("rotulos", "codigo")):
+        antes = {d[chave]: d for d in anterior.get(bloco) or []}
+        depois = {d[chave]: d for d in atual.get(bloco) or []}
+        for codigo in sorted(set(depois) - set(antes)):
+            diferencas.append(f"{bloco}: '{codigo}' foi acrescentado")
+        for codigo in sorted(set(antes) - set(depois)):
+            diferencas.append(f"{bloco}: '{codigo}' foi removido")
+        for codigo in sorted(set(antes) & set(depois)):
+            if antes[codigo] != depois[codigo]:
+                diferencas.append(f"{bloco}: '{codigo}' foi alterado")
+    return diferencas
