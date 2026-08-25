@@ -1,11 +1,23 @@
 """Análise estatística das respostas.
 
-As escolhas aqui são deliberadamente conservadoras, porque o desenho do estudo
-viola as premissas dos testes paramétricos usuais de três formas: as respostas
-são ordinais (uma escala Likert não tem distância constante entre pontos), as
-observações não são independentes (o mesmo avaliador julga muitos itens, e o
-mesmo item pode ser julgado por vários avaliadores), e as amostras por
-população costumam ser pequenas.
+Nada de estatística é implementado aqui: tudo é delegado a bibliotecas
+consolidadas — scipy para os testes de postos, bootstrap e distribuições,
+statsmodels para a correção de múltiplas comparações, e o pacote `krippendorff`
+para a concordância entre avaliadores. O produto final da plataforma é um
+p-valor, e uma rotina própria seria mais uma coisa a manter correta sozinha.
+
+O que este módulo faz é **adaptar**: converter as estruturas do domínio para o
+que cada biblioteca espera, tratar os casos de borda em que elas levantam ou
+devolvem `nan`, e devolver um contrato estável para `analise.py`. O risco que
+sobra, e que os testes cobrem, é o de chamar uma biblioteca errado — eixo
+trocado, cauda errada, matriz transposta.
+
+As escolhas de método são deliberadamente conservadoras, porque o desenho do
+estudo viola as premissas dos testes paramétricos usuais de três formas: as
+respostas são ordinais (uma escala Likert não tem distância constante entre
+pontos), as observações não são independentes (o mesmo avaliador julga muitos
+itens, e o mesmo item pode ser julgado por vários avaliadores), e as amostras
+por população costumam ser pequenas.
 
 Em consequência:
 
@@ -26,8 +38,14 @@ Em consequência:
   para rótulos.
 """
 import math
-import random
-from collections import defaultdict
+import warnings
+
+import krippendorff
+import numpy as np
+from scipy import stats
+from statsmodels.stats.multitest import multipletests
+
+SEMENTE_PADRAO = 12345
 
 
 # --------------------------------------------------------------- descritivas
@@ -40,24 +58,20 @@ def percentil(valores, p):
     dados = _ordenados(valores)
     if not dados:
         return None
-    k = (len(dados) - 1) * p
-    baixo, alto = math.floor(k), math.ceil(k)
-    if baixo == alto:
-        return float(dados[int(k)])
-    return dados[baixo] * (alto - k) + dados[alto] * (k - baixo)
+    return float(np.percentile(dados, p * 100))
 
 
-def descritivas(valores, repeticoes_bootstrap=2000, semente=12345):
+def descritivas(valores, repeticoes_bootstrap=2000, semente=SEMENTE_PADRAO):
     dados = _ordenados(valores)
     if not dados:
         return {"n": 0}
-    media = sum(dados) / len(dados)
+    arranjo = np.asarray(dados, dtype=float)
     resumo = {
         "n": len(dados),
-        "media": round(media, 3),
-        "mediana": round(percentil(dados, 0.5), 3),
-        "q1": round(percentil(dados, 0.25), 3),
-        "q3": round(percentil(dados, 0.75), 3),
+        "media": round(float(arranjo.mean()), 3),
+        "mediana": round(float(np.percentile(arranjo, 50)), 3),
+        "q1": round(float(np.percentile(arranjo, 25)), 3),
+        "q3": round(float(np.percentile(arranjo, 75)), 3),
         "minimo": dados[0],
         "maximo": dados[-1],
     }
@@ -66,22 +80,42 @@ def descritivas(valores, repeticoes_bootstrap=2000, semente=12345):
     return resumo
 
 
-def ic_bootstrap(valores, repeticoes=2000, semente=12345, estatistica=None):
+def ic_bootstrap(valores, repeticoes=2000, semente=SEMENTE_PADRAO, estatistica=None):
     """IC de 95% por percentil do bootstrap. Sem premissa de distribuição."""
     dados = _ordenados(valores)
     if len(dados) < 3:
         return None, None
-    estatistica = estatistica or (lambda amostra: percentil(amostra, 0.5))
-    aleatorio = random.Random(semente)
-    n = len(dados)
-    reamostras = []
-    for _ in range(repeticoes):
-        amostra = [dados[aleatorio.randrange(n)] for _ in range(n)]
-        reamostras.append(estatistica(amostra))
-    return percentil(reamostras, 0.025), percentil(reamostras, 0.975)
+    arranjo = np.asarray(dados, dtype=float)
+
+    # Amostra degenerada (todos os valores iguais) não tem o que reamostrar: o
+    # bootstrap devolveria nan com aviso, quando a resposta correta é o próprio
+    # valor. Acontece de verdade — uma população em que todos deram nota 5.
+    if arranjo.min() == arranjo.max():
+        return float(arranjo[0]), float(arranjo[0])
+
+    if estatistica is None:
+        def estatistica(amostra, axis=-1):
+            return np.percentile(amostra, 50, axis=axis)
+
+    resultado = stats.bootstrap(
+        (arranjo,), estatistica, n_resamples=repeticoes, method="percentile",
+        confidence_level=0.95, random_state=np.random.default_rng(semente),
+    )
+    return float(resultado.confidence_interval.low), float(resultado.confidence_interval.high)
 
 
 # ------------------------------------------------------------------- efeito
+
+def _delta_de_cliff(a, b):
+    """delta a partir do U de Mann-Whitney, sem laço próprio.
+
+    U conta os pares em que a > b somando meio ponto por empate, então
+    `2U/(n1·n2) − 1` é exatamente P(a>b) − P(a<b). Vale inclusive com empates.
+    """
+    n1, n2 = len(a), len(b)
+    u = stats.mannwhitneyu(a, b, alternative="two-sided", method="asymptotic").statistic
+    return 2 * float(u) / (n1 * n2) - 1
+
 
 def delta_de_cliff(a, b):
     """Tamanho de efeito não-paramétrico: P(a>b) − P(a<b), em [−1, 1].
@@ -92,17 +126,10 @@ def delta_de_cliff(a, b):
     a, b = _ordenados(a), _ordenados(b)
     if not a or not b:
         return None
-    maior = menor = 0
-    for x in a:
-        for y in b:
-            if x > y:
-                maior += 1
-            elif x < y:
-                menor += 1
-    return (maior - menor) / (len(a) * len(b))
+    return _delta_de_cliff(a, b)
 
 
-def ic_delta_de_cliff(a, b, repeticoes=1000, semente=12345):
+def ic_delta_de_cliff(a, b, repeticoes=1000, semente=SEMENTE_PADRAO):
     """IC de 95% do delta por bootstrap sobre as duas amostras.
 
     Reportar só o ponto estimado esconde a informação mais útil quando o teste
@@ -113,17 +140,25 @@ def ic_delta_de_cliff(a, b, repeticoes=1000, semente=12345):
     a, b = _ordenados(a), _ordenados(b)
     if len(a) < 3 or len(b) < 3:
         return None, None
-    aleatorio = random.Random(semente)
-    deltas = []
-    for _ in range(repeticoes):
-        amostra_a = [a[aleatorio.randrange(len(a))] for _ in range(len(a))]
-        amostra_b = [b[aleatorio.randrange(len(b))] for _ in range(len(b))]
-        d = delta_de_cliff(amostra_a, amostra_b)
-        if d is not None:
-            deltas.append(d)
-    if not deltas:
+
+    def estatistica(x, y, axis=-1):
+        # scipy reamostra em lote; cada linha é uma reamostra independente.
+        x = np.atleast_2d(x)
+        y = np.atleast_2d(y)
+        return np.array([_delta_de_cliff(list(lx), list(ly)) for lx, ly in zip(x, y)])
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        resultado = stats.bootstrap(
+            (np.asarray(a, dtype=float), np.asarray(b, dtype=float)), estatistica,
+            n_resamples=repeticoes, method="percentile", confidence_level=0.95,
+            paired=False, vectorized=True, random_state=np.random.default_rng(semente),
+        )
+    baixo = resultado.confidence_interval.low
+    alto = resultado.confidence_interval.high
+    if not (np.isfinite(baixo) and np.isfinite(alto)):
         return None, None
-    return round(percentil(deltas, 0.025), 3), round(percentil(deltas, 0.975), 3)
+    return round(float(baixo), 3), round(float(alto), 3)
 
 
 def classificar_delta(d):
@@ -149,24 +184,19 @@ def spearman(x, y):
     pares = [(a, b) for a, b in zip(x, y) if a is not None and b is not None]
     if len(pares) < 10:
         return {"rho": None, "n": len(pares), "aviso": "amostra pequena"}
-    px = _postos([p[0] for p in pares])
-    py = _postos([p[1] for p in pares])
-    n = len(pares)
-    media_x, media_y = sum(px) / n, sum(py) / n
-    num = sum((a - media_x) * (b - media_y) for a, b in zip(px, py))
-    den_x = sum((a - media_x) ** 2 for a in px)
-    den_y = sum((b - media_y) ** 2 for b in py)
-    if den_x <= 0 or den_y <= 0:
-        return {"rho": None, "n": n}
-    rho = num / math.sqrt(den_x * den_y)
-    # t de Student com n-2 gl, aproximado pela normal (n aqui é grande).
-    if abs(rho) >= 1:
-        return {"rho": round(rho, 3), "n": n, "p": 0.0}
-    z = rho * math.sqrt((n - 2) / (1 - rho ** 2))
-    return {"rho": round(rho, 3), "n": n, "p": round(_fdp_normal_cauda(z), 5)}
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        resultado = stats.spearmanr([p[0] for p in pares], [p[1] for p in pares])
+    rho, p = float(resultado.statistic), float(resultado.pvalue)
+    if not np.isfinite(rho):
+        # Série constante: a correlação é indefinida, não zero.
+        return {"rho": None, "n": len(pares)}
+    return {"rho": round(rho, 3), "n": len(pares), "p": round(p, 5)}
 
 
-def rendimento_estimado(valores, limiar, total_populacao, repeticoes=2000, semente=12345):
+def rendimento_estimado(valores, limiar, total_populacao, repeticoes=2000,
+                        semente=SEMENTE_PADRAO):
     """Precisão × tamanho da população, com IC propagado por bootstrap.
 
     Responde a pergunta prática que a precisão sozinha não responde: qual
@@ -177,18 +207,26 @@ def rendimento_estimado(valores, limiar, total_populacao, repeticoes=2000, semen
     dados = [v for v in valores if v is not None]
     if not dados or not total_populacao:
         return None
-    aprovados = sum(1 for v in dados if v >= limiar)
-    proporcao = aprovados / len(dados)
 
-    aleatorio = random.Random(semente)
-    n = len(dados)
-    proporcoes = []
-    for _ in range(repeticoes):
-        amostra = [dados[aleatorio.randrange(n)] for _ in range(n)]
-        proporcoes.append(sum(1 for v in amostra if v >= limiar) / n)
-    baixo, alto = percentil(proporcoes, 0.025), percentil(proporcoes, 0.975)
+    aprovado = (np.asarray(dados, dtype=float) >= limiar).astype(float)
+    proporcao = float(aprovado.mean())
+
+    if len(dados) < 3 or aprovado.min() == aprovado.max():
+        # Sem variação (todos aprovados ou nenhum), o bootstrap não tem o que
+        # reamostrar e o intervalo colapsa no ponto.
+        baixo = alto = proporcao
+    else:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            resultado = stats.bootstrap(
+                (aprovado,), np.mean, n_resamples=repeticoes, method="percentile",
+                confidence_level=0.95, random_state=np.random.default_rng(semente),
+            )
+        baixo = float(resultado.confidence_interval.low)
+        alto = float(resultado.confidence_interval.high)
+
     return {
-        "n_amostra": n,
+        "n_amostra": len(dados),
         "proporcao": round(proporcao, 4),
         "proporcao_ic": (round(baixo, 4), round(alto, 4)),
         "total_populacao": total_populacao,
@@ -199,141 +237,116 @@ def rendimento_estimado(valores, limiar, total_populacao, repeticoes=2000, semen
 
 # -------------------------------------------------------------------- testes
 
-def _postos(valores):
-    """Postos com média em empates — necessário para Mann-Whitney correto."""
-    indexados = sorted(enumerate(valores), key=lambda par: par[1])
-    postos = [0.0] * len(valores)
-    i = 0
-    while i < len(indexados):
-        j = i
-        while j + 1 < len(indexados) and indexados[j + 1][1] == indexados[i][1]:
-            j += 1
-        posto_medio = (i + j) / 2 + 1
-        for k in range(i, j + 1):
-            postos[indexados[k][0]] = posto_medio
-        i = j + 1
-    return postos
-
-
-def _fdp_normal_cauda(z):
-    return 0.5 * math.erfc(abs(z) / math.sqrt(2)) * 2
-
-
 def mann_whitney(a, b):
-    """U de Mann-Whitney com aproximação normal e correção de empates.
+    """U de Mann-Whitney bilateral.
 
-    A aproximação normal exige amostras não minúsculas; abaixo de 8 por grupo
-    o p-valor é devolvido como None, para não sugerir precisão inexistente.
+    `method="auto"` do scipy usa o **teste exato** quando as amostras são
+    pequenas e não há empates, e a aproximação normal com correção de
+    continuidade no resto — exatamente o que se quer, e melhor do que recusar
+    p-valor em amostra pequena, como era feito antes.
     """
     a, b = _ordenados(a), _ordenados(b)
     if not a or not b:
         return {"u": None, "p": None, "n_a": len(a), "n_b": len(b)}
-    juntos = a + b
-    postos = _postos(juntos)
-    soma_a = sum(postos[: len(a)])
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        resultado = stats.mannwhitneyu(a, b, alternative="two-sided", method="auto")
+    u1 = float(resultado.statistic)
     n1, n2 = len(a), len(b)
-    u1 = soma_a - n1 * (n1 + 1) / 2
-    u = min(u1, n1 * n2 - u1)
+    saida = {"u": min(u1, n1 * n2 - u1), "n_a": n1, "n_b": n2}
 
-    if n1 < 8 or n2 < 8:
-        return {"u": u, "p": None, "n_a": n1, "n_b": n2, "aviso": "amostra pequena para aproximação normal"}
+    # Sem variação alguma entre as duas amostras (todo mundo deu a mesma nota),
+    # o scipy devolve p = nan. Não há diferença a testar, e propagar nan
+    # quebraria a correção de Holm e a exibição — p indefinido é None.
+    if not np.isfinite(resultado.pvalue):
+        saida["p"] = None
+        saida["aviso"] = "sem variação entre as amostras — p indefinido"
+        return saida
 
-    media_u = n1 * n2 / 2
-    contagens = defaultdict(int)
-    for v in juntos:
-        contagens[v] += 1
-    correcao = sum(c ** 3 - c for c in contagens.values())
-    n = n1 + n2
-    variancia = (n1 * n2 / 12) * ((n + 1) - correcao / (n * (n - 1)))
-    if variancia <= 0:
-        return {"u": u, "p": None, "n_a": n1, "n_b": n2}
-    z = (u - media_u + 0.5) / math.sqrt(variancia)
-    return {"u": u, "z": round(z, 3), "p": round(_fdp_normal_cauda(z), 5), "n_a": n1, "n_b": n2}
+    saida["p"] = round(float(resultado.pvalue), 5)
+
+    # Com empates o exato não se aplica e o scipy cai na assintótica, que em
+    # amostra minúscula é frágil — vale dizer isso a quem lê.
+    houve_empate = len(set(a) & set(b)) > 0 or len(set(a)) < n1 or len(set(b)) < n2
+    if (n1 < 8 or n2 < 8) and houve_empate:
+        saida["aviso"] = "amostra pequena com empates — p pela aproximação normal"
+    return saida
 
 
 def kruskal_wallis(grupos):
-    """H de Kruskal-Wallis com correção de empates; p por qui-quadrado."""
+    """H de Kruskal-Wallis com correção de empates."""
     grupos = [_ordenados(g) for g in grupos if _ordenados(g)]
     if len(grupos) < 2:
         return {"h": None, "p": None}
-    juntos = [v for g in grupos for v in g]
-    n = len(juntos)
-    postos = _postos(juntos)
-    h = 0.0
-    inicio = 0
-    for g in grupos:
-        soma = sum(postos[inicio: inicio + len(g)])
-        h += soma ** 2 / len(g)
-        inicio += len(g)
-    h = 12 / (n * (n + 1)) * h - 3 * (n + 1)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            resultado = stats.kruskal(*grupos)
+    except ValueError:
+        resultado = None
 
-    contagens = defaultdict(int)
-    for v in juntos:
-        contagens[v] += 1
-    correcao = 1 - sum(c ** 3 - c for c in contagens.values()) / (n ** 3 - n)
-    if correcao > 0:
-        h /= correcao
-    return {"h": round(h, 3), "gl": len(grupos) - 1, "p": round(_p_qui_quadrado(h, len(grupos) - 1), 5)}
+    # Quando todos os valores são idênticos o scipy devolve nan (e em outras
+    # versões levanta). Não é erro: é o caso em que não há diferença alguma a
+    # detectar, e o p correto é 1.
+    if resultado is None or not np.isfinite(resultado.statistic):
+        return {"h": 0.0, "gl": len(grupos) - 1, "p": 1.0}
 
-
-def _p_qui_quadrado(x, gl):
-    """Cauda superior da qui-quadrado via função gama incompleta (série/fração)."""
-    if x <= 0 or gl <= 0:
-        return 1.0
-    return _gama_incompleta_superior(gl / 2, x / 2)
-
-
-def _gama_incompleta_superior(s, x, iteracoes=300):
-    if x < s + 1:
-        # série para a parte inferior, complementada
-        termo = 1.0 / s
-        soma = termo
-        for n in range(1, iteracoes):
-            termo *= x / (s + n)
-            soma += termo
-            if abs(termo) < abs(soma) * 1e-12:
-                break
-        return max(0.0, min(1.0, 1 - soma * math.exp(-x + s * math.log(x) - math.lgamma(s))))
-    # fração continuada de Lentz para a parte superior
-    minusculo = 1e-300
-    b = x + 1 - s
-    c = 1 / minusculo
-    d = 1 / b
-    h = d
-    for i in range(1, iteracoes):
-        a = -i * (i - s)
-        b += 2
-        d = a * d + b
-        if abs(d) < minusculo:
-            d = minusculo
-        c = b + a / c
-        if abs(c) < minusculo:
-            c = minusculo
-        d = 1 / d
-        delta = d * c
-        h *= delta
-        if abs(delta - 1) < 1e-12:
-            break
-    return max(0.0, min(1.0, h * math.exp(-x + s * math.log(x) - math.lgamma(s))))
+    return {"h": round(float(resultado.statistic), 3), "gl": len(grupos) - 1,
+            "p": round(float(resultado.pvalue), 5)}
 
 
 def corrigir_holm(pares):
     """Holm-Bonferroni: controla o erro tipo I familiar sem a perda de poder
     do Bonferroni puro. `pares` é [(rotulo, p)]; devolve [(rotulo, p, p_ajustado)]."""
     validos = [(r, p) for r, p in pares if p is not None]
-    validos.sort(key=lambda par: par[1])
-    m = len(validos)
-    ajustados = []
-    maximo_ate_agora = 0.0
-    for i, (rotulo, p) in enumerate(validos):
-        ajustado = min(1.0, (m - i) * p)
-        maximo_ate_agora = max(maximo_ate_agora, ajustado)  # garante monotonicidade
-        ajustados.append((rotulo, p, round(maximo_ate_agora, 5)))
     faltantes = [(r, None, None) for r, p in pares if p is None]
-    return ajustados + faltantes
+    if not validos:
+        return faltantes
+
+    ajustados = multipletests([p for _, p in validos], method="holm")[1]
+    # A ordem de saída do statsmodels acompanha a de entrada; o par rótulo↔p
+    # ajustado é remontado por índice, e a lista sai ordenada por p bruto para
+    # a leitura, como antes.
+    saida = [(rotulo, p, round(float(ajustado), 5))
+             for (rotulo, p), ajustado in zip(validos, ajustados)]
+    saida.sort(key=lambda t: t[1])
+    return saida + faltantes
 
 
 # -------------------------------------------------------------- concordância
+
+def _matriz_de_contagens(avaliacoes_por_item):
+    """Converte {item: [valores]} na matriz unidades × categorias do pacote.
+
+    Só entram unidades com dois ou mais julgamentos — uma unidade julgada uma
+    vez não informa nada sobre concordância. As colunas ficam ordenadas pelo
+    valor, o que é condição para a métrica ordinal significar o que deve.
+    """
+    unidades = [
+        [v for v in vals if v is not None]
+        for vals in avaliacoes_por_item.values()
+    ]
+    unidades = [u for u in unidades if len(u) >= 2]
+    if not unidades:
+        return None, []
+
+    categorias = sorted({v for u in unidades for v in u}, key=_chave_de_ordem)
+    indice = {c: i for i, c in enumerate(categorias)}
+    matriz = np.zeros((len(unidades), len(categorias)), dtype=float)
+    for linha, unidade in enumerate(unidades):
+        for valor in unidade:
+            matriz[linha, indice[valor]] += 1
+    return matriz, categorias
+
+
+def _chave_de_ordem(valor):
+    """Ordena numéricos por valor e o resto por texto, sem misturar os tipos."""
+    try:
+        return (0, float(valor), "")
+    except (TypeError, ValueError):
+        return (1, 0.0, str(valor))
+
 
 def alpha_krippendorff(avaliacoes_por_item, nivel="ordinal"):
     """Alpha de Krippendorff.
@@ -348,54 +361,54 @@ def alpha_krippendorff(avaliacoes_por_item, nivel="ordinal"):
     conclusões preliminares; abaixo disso, o instrumento precisa de revisão
     (critérios mais explícitos, treinamento dos avaliadores).
     """
-    unidades = [vals for vals in avaliacoes_por_item.values() if len([v for v in vals if v is not None]) >= 2]
-    if not unidades:
+    matriz, categorias = _matriz_de_contagens(avaliacoes_por_item)
+    if matriz is None:
         return None
-
-    valores = sorted({v for vals in unidades for v in vals if v is not None})
-    if len(valores) < 2:
+    if len(categorias) < 2:
         return 1.0  # todos concordaram no mesmo valor único
 
-    if nivel == "ordinal":
-        indice = {v: i for i, v in enumerate(valores)}
-        contagem_total = defaultdict(int)
-        for vals in unidades:
-            for v in vals:
-                if v is not None:
-                    contagem_total[v] += 1
-        total = sum(contagem_total.values())
-
-        def distancia(a, b):
-            # métrica ordinal: soma das frequências entre os dois pontos
-            i, j = sorted((indice[a], indice[b]))
-            acumulado = sum(contagem_total[valores[k]] for k in range(i, j + 1))
-            acumulado -= (contagem_total[a] + contagem_total[b]) / 2
-            return (acumulado / total) ** 2 if total else 0.0
-    else:
-        def distancia(a, b):
-            return 0.0 if a == b else 1.0
-
-    desacordo_observado = 0.0
-    peso_total = 0.0
-    for vals in unidades:
-        limpos = [v for v in vals if v is not None]
-        m = len(limpos)
-        if m < 2:
-            continue
-        soma = sum(distancia(a, b) for i, a in enumerate(limpos) for b in limpos[i + 1:])
-        desacordo_observado += 2 * soma / (m - 1)
-        peso_total += m
-
-    if peso_total < 2:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        valor = krippendorff.alpha(value_counts=matriz, level_of_measurement=nivel)
+    if valor is None or not np.isfinite(valor):
         return None
-    do = desacordo_observado / peso_total
+    return round(float(valor), 4)
 
-    todos = [v for vals in unidades for v in vals if v is not None]
-    n = len(todos)
-    de = sum(distancia(a, b) for i, a in enumerate(todos) for b in todos[i + 1:]) * 2 / (n * (n - 1))
-    if de == 0:
-        return 1.0
-    return round(1 - do / de, 4)
+
+def ic_alpha_krippendorff(avaliacoes_por_item, nivel="ordinal", repeticoes=1000,
+                          semente=SEMENTE_PADRAO):
+    """IC de 95% do alpha por bootstrap sobre as unidades (itens).
+
+    O alpha é usado como pré-requisito de interpretação — abaixo do limiar, as
+    comparações entre populações não devem ser lidas como qualidade. Um ponto
+    estimado de 0,70 e um intervalo de [0,55; 0,85] sustentam decisões
+    diferentes sobre se o instrumento está pronto, e reportar só o primeiro
+    esconde exatamente a incerteza que importa para essa decisão.
+
+    Reamostra itens, não julgamentos: a unidade de replicação aqui é o item, e
+    reamostrar julgamentos soltos destruiria a estrutura de quem avaliou o quê.
+    """
+    matriz, categorias = _matriz_de_contagens(avaliacoes_por_item)
+    if matriz is None or len(matriz) < 3 or len(categorias) < 2:
+        return None, None
+
+    aleatorio = np.random.default_rng(semente)
+    n = len(matriz)
+    alphas = []
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for _ in range(repeticoes):
+            amostra = matriz[aleatorio.integers(0, n, size=n)]
+            # Uma reamostra pode cair toda numa categoria só; aí o alpha é
+            # indefinido e a reamostra simplesmente não contribui.
+            if (amostra.sum(axis=0) > 0).sum() < 2:
+                continue
+            valor = krippendorff.alpha(value_counts=amostra, level_of_measurement=nivel)
+            if valor is not None and np.isfinite(valor):
+                alphas.append(float(valor))
+    if len(alphas) < 2:
+        return None, None
+    return round(float(np.percentile(alphas, 2.5)), 4), round(float(np.percentile(alphas, 97.5)), 4)
 
 
 def classificar_alpha(a):
@@ -443,3 +456,62 @@ def concordancia_reteste(pares):
         "taxa_identica": round(iguais / len(pares), 3),
         "diferenca_media": media_diferenca,
     }
+
+
+# ----------------------------------------------------------- poder do desenho
+
+def poder_aproximado(n_por_grupo, delta, alfa=0.05):
+    """Poder aproximado do teste de Mann-Whitney para um delta de Cliff dado.
+
+    Usa a fórmula de Noether, que expressa o poder do teste de postos em função
+    de P(X > Y) — que é exatamente o que o delta de Cliff mede, por
+    `p = (delta + 1) / 2`. Continua sendo uma fórmula escrita aqui porque
+    nenhuma das bibliotecas calcula poder para Wilcoxon-Mann-Whitney; o que ela
+    usa (quantis e acumulada da normal) vem do scipy.
+
+    É uma aproximação: serve para dimensionar o estudo antes da coleta, não
+    para reportar poder observado depois (poder calculado a partir do resultado
+    obtido não informa nada).
+    """
+    if n_por_grupo < 2 or delta is None:
+        return None
+    p = (abs(delta) + 1) / 2
+    n_total = 2 * n_por_grupo
+    z_alfa = stats.norm.ppf(1 - alfa / 2)
+    z_beta = math.sqrt(3 * n_total) * abs(p - 0.5) - z_alfa
+    return round(float(stats.norm.cdf(z_beta)), 3)
+
+
+def tamanho_amostra_necessario(delta, poder=0.8, alfa=0.05):
+    """Quantos julgamentos por população para detectar um delta, com dado poder."""
+    if not delta:
+        return None
+    p = (abs(delta) + 1) / 2
+    if abs(p - 0.5) < 1e-9:
+        return None
+    z_alfa = stats.norm.ppf(1 - alfa / 2)
+    z_beta = stats.norm.ppf(poder)
+    n_total = (z_alfa + z_beta) ** 2 / (3 * (p - 0.5) ** 2)
+    return math.ceil(n_total / 2)
+
+
+# Faixas de referência do delta de Cliff, usadas para montar a tabela de poder
+# do desenho. Não são leis da natureza — são convenções úteis para conversar
+# sobre magnitude antes de ter dados.
+DELTAS_DE_REFERENCIA = (
+    (0.10, "desprezível"),
+    (0.20, "pequeno"),
+    (0.35, "médio"),
+    (0.50, "grande"),
+)
+
+
+def tabela_de_poder(n_por_grupo, alfa=0.05):
+    """Poder para cada magnitude de referência, para exibição."""
+    if not n_por_grupo or n_por_grupo < 2:
+        return []
+    return [
+        {"delta": delta, "rotulo": rotulo,
+         "poder": poder_aproximado(n_por_grupo, delta, alfa)}
+        for delta, rotulo in DELTAS_DE_REFERENCIA
+    ]

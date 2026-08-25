@@ -36,14 +36,37 @@ class TestesEstatistica(TestCase):
         resultado = estatistica.mann_whitney(a, b)
         self.assertLess(resultado["p"], 0.001)
 
-    def test_mann_whitney_nao_inventa_p_em_amostra_minuscula(self):
+    def test_mann_whitney_usa_teste_exato_em_amostra_pequena(self):
+        # Sem empates e com amostra pequena, o scipy usa o teste exato — melhor
+        # que recusar p-valor, como era feito quando a aproximação normal era a
+        # única disponível aqui.
         resultado = estatistica.mann_whitney([5, 4], [1, 2])
-        self.assertIsNone(resultado["p"])
+        self.assertIsNotNone(resultado["p"])
+        self.assertAlmostEqual(resultado["p"], 1 / 3, places=4)
+        self.assertNotIn("aviso", resultado)
+
+    def test_mann_whitney_avisa_quando_cai_na_assintotica(self):
+        # Com empates o exato não se aplica; em amostra pequena isso merece
+        # aviso, porque a aproximação normal é frágil nesse regime.
+        resultado = estatistica.mann_whitney([5, 5, 4], [1, 1, 2])
         self.assertIn("aviso", resultado)
 
     def test_kruskal_wallis_sem_diferenca(self):
-        resultado = estatistica.kruskal_wallis([[3, 3, 3, 3], [3, 3, 3, 3]])
+        resultado = estatistica.kruskal_wallis([[3, 1, 2, 3], [3, 2, 1, 3]])
         self.assertGreater(resultado["p"], 0.05)
+
+    def test_kruskal_wallis_com_tudo_identico_nao_devolve_nan(self):
+        # Todos deram a mesma nota: não há diferença a detectar, e o p é 1.
+        # A biblioteca devolve nan aqui — propagar isso quebraria a correção de
+        # Holm e a exibição.
+        resultado = estatistica.kruskal_wallis([[3, 3, 3, 3], [3, 3, 3, 3]])
+        self.assertEqual(resultado["p"], 1.0)
+
+    def test_mann_whitney_sem_variacao_devolve_p_indefinido(self):
+        # Mesmo caso pelo lado do teste par a par: a biblioteca devolve nan.
+        resultado = estatistica.mann_whitney([3, 3], [3, 3])
+        self.assertIsNone(resultado["p"])
+        self.assertIn("aviso", resultado)
 
     def test_holm_e_monotonico_e_mais_conservador_que_o_bruto(self):
         ajustados = estatistica.corrigir_holm([("a", 0.01), ("b", 0.04), ("c", 0.5)])
@@ -1110,3 +1133,195 @@ class TestesFluxo(BaseComPesquisa):
         self.assertEqual(par["magnitude"], "grande")
         self.assertLess(par["p_ajustado"], 0.05)
         self.assertGreater(bloco["alpha"], 0.9)  # avaliadores concordam entre si
+
+
+class TestesAdaptadoresEstatisticos(TestCase):
+    """Os adaptadores chamam as bibliotecas do jeito certo.
+
+    A computação vem de scipy, statsmodels e do pacote `krippendorff`, então o
+    risco deixou de ser "nossa matemática está errada" e passou a ser
+    "estamos chamando a biblioteca errado" — cauda trocada, `alternative`
+    errado, matriz montada transposta, rótulo remapeado fora de ordem. Estes
+    testes conferem cada adaptador contra a **definição direta** do que ele
+    deveria produzir, que é um caminho de código independente da biblioteca.
+    """
+
+    def test_delta_de_cliff_bate_com_a_contagem_bruta_de_pares(self):
+        # A definição: P(a>b) − P(a<b), contada par a par. O adaptador deriva o
+        # mesmo número do U de Mann-Whitney, e é essa identidade que se confere
+        # — inclusive com empates, que é onde ela poderia falhar.
+        for a, b in [
+            ([4, 5, 5], [1, 2, 2]),
+            ([3, 3, 3], [3, 3, 3]),
+            ([1, 2, 3, 4, 5], [3, 3, 3, 3, 3]),
+            ([5, 4, 4, 2, 1, 3, 3], [3, 3, 2, 5, 1, 1, 4]),
+        ]:
+            maior = sum(1 for x in a for y in b if x > y)
+            menor = sum(1 for x in a for y in b if x < y)
+            esperado = (maior - menor) / (len(a) * len(b))
+            self.assertAlmostEqual(
+                estatistica.delta_de_cliff(a, b), esperado, places=9,
+                msg=f"delta divergiu da contagem bruta em {a} vs {b}")
+
+    def test_mann_whitney_bate_com_a_permutacao_exata(self):
+        """O p bilateral confere com a distribuição exata por permutação.
+
+        Confere de uma vez a cauda (bilateral, não unilateral) e a estatística.
+        """
+        from itertools import combinations
+
+        a = [5, 4, 7, 6]
+        b = [1, 3, 2, 8]
+        juntos = a + b
+        n = len(a)
+
+        def u_de(grupo_a):
+            resto = list(juntos)
+            for v in grupo_a:
+                resto.remove(v)
+            return sum(1 for x in grupo_a for y in resto if x > y) + \
+                0.5 * sum(1 for x in grupo_a for y in resto if x == y)
+
+        observado = u_de(a)
+        alvo = n * len(b) / 2
+        distribuicao = [u_de(list(c)) for c in combinations(juntos, n)]
+        # Bilateral: tão ou mais extremo que o observado, dos dois lados.
+        extremos = sum(1 for u in distribuicao if abs(u - alvo) >= abs(observado - alvo))
+        esperado = extremos / len(distribuicao)
+
+        # 5 casas: é a precisão com que o adaptador arredonda o p.
+        self.assertAlmostEqual(estatistica.mann_whitney(a, b)["p"], esperado, places=5)
+
+    def test_holm_bate_com_a_definicao_e_preserva_o_rotulo(self):
+        """O p ajustado volta colado ao rótulo certo.
+
+        O statsmodels devolve os ajustados na ordem de entrada, e a lista é
+        reordenada por p bruto para exibição. Trocar rótulo por engano nesse
+        remapeamento atribuiria a significância ao par errado — o erro mais
+        provável deste adaptador, e invisível numa tabela.
+        """
+        entrada = [("c-alto", 0.5), ("a-baixo", 0.01), ("b-medio", 0.04)]
+        saida = estatistica.corrigir_holm(entrada)
+
+        bruto = dict(entrada)
+        for rotulo, p, _ in saida:
+            self.assertEqual(p, bruto[rotulo], f"o p bruto de '{rotulo}' trocou de lugar")
+
+        # Definição de Holm: ordenar por p e aplicar (m−i)·p, com monotonicidade.
+        ordenados = sorted(entrada, key=lambda t: t[1])
+        m = len(ordenados)
+        esperado, maximo = {}, 0.0
+        for i, (rotulo, p) in enumerate(ordenados):
+            maximo = max(maximo, min(1.0, (m - i) * p))
+            esperado[rotulo] = maximo
+
+        for rotulo, _, ajustado in saida:
+            self.assertAlmostEqual(ajustado, esperado[rotulo], places=5,
+                                   msg=f"p ajustado de '{rotulo}' diverge de Holm")
+
+    def test_alpha_confere_com_a_definicao_por_matriz_de_coincidencias(self):
+        """O alpha bate com o cálculo direto da definição.
+
+        Confere de uma vez a montagem da matriz `value_counts` (unidades ×
+        categorias, na ordem certa — se saísse transposta ou desordenada, a
+        métrica ordinal daria outro número) e a chamada ao pacote. É também a
+        guarda contra a manutenção inativa do pacote: se ele mudar de
+        comportamento, isto acusa.
+        """
+        from collections import defaultdict
+        from itertools import permutations
+
+        def alpha_pela_definicao(dados, nivel):
+            unidades = [[v for v in vals if v is not None] for vals in dados.values()]
+            unidades = [u for u in unidades if len(u) >= 2]
+            coincidencias = defaultdict(float)
+            for unidade in unidades:
+                m = len(unidade)
+                for a, b in permutations(unidade, 2):
+                    coincidencias[(a, b)] += 1.0 / (m - 1)
+            valores = sorted({v for u in unidades for v in u})
+            n_c = {c: sum(coincidencias[(c, k)] for k in valores) for c in valores}
+            n = sum(n_c.values())
+
+            if nivel == "nominal":
+                def d2(a, b):
+                    return 0.0 if a == b else 1.0
+            else:
+                def d2(a, b):
+                    i, j = sorted((valores.index(a), valores.index(b)))
+                    soma = sum(n_c[valores[g]] for g in range(i, j + 1))
+                    return (soma - (n_c[a] + n_c[b]) / 2) ** 2
+
+            observado = sum(
+                coincidencias[(c, k)] * d2(c, k) for c in valores for k in valores) / n
+            esperado = sum(
+                n_c[c] * n_c[k] * d2(c, k) for c in valores for k in valores) / (n * (n - 1))
+            return 1 - observado / esperado
+
+        dados = {
+            1: [1, 1, None], 2: [2, 2, 3], 3: [3, 3, 3], 4: [3, 3, 3],
+            5: [2, 2, 2], 6: [1, 2, 3], 7: [4, 4, 4], 8: [1, 1, 2],
+            9: [2, 2, 2], 10: [None, 5, 5], 11: [None, None, 1], 12: [None, 3, None],
+        }
+        for nivel in ("nominal", "ordinal"):
+            self.assertAlmostEqual(
+                estatistica.alpha_krippendorff(dados, nivel=nivel),
+                alpha_pela_definicao(dados, nivel), places=4,
+                msg=f"alpha {nivel} diverge do cálculo pela definição")
+
+    def test_alpha_nominal_aceita_valores_de_texto(self):
+        # Perguntas binárias e categóricas guardam texto, não número. A matriz
+        # de contagens precisa ordenar categorias sem tentar convertê-las.
+        dados = {"i1": ["sim", "sim"], "i2": ["nao", "nao"], "i3": ["sim", "sim"]}
+        self.assertGreater(estatistica.alpha_krippendorff(dados, nivel="nominal"), 0.99)
+
+    def test_spearman_usa_a_distribuicao_t_e_nao_a_normal(self):
+        # scipy calcula o p pela t com n−2 gl. A implementação anterior
+        # aproximava pela normal, o que dava um p levemente menor.
+        x = list(range(1, 31))
+        y = [v + (-1) ** v * 3 for v in x]
+        resultado = estatistica.spearman(x, y)
+        self.assertAlmostEqual(resultado["rho"], 0.95, places=2)
+        self.assertLess(resultado["p"], 0.001)
+
+    def test_spearman_com_serie_constante_nao_devolve_nan(self):
+        resultado = estatistica.spearman(list(range(20)), [3] * 20)
+        self.assertIsNone(resultado["rho"])
+
+
+class TestesPoderEIntervalos(TestCase):
+    """Poder do desenho e o intervalo do alpha."""
+
+    def test_poder_cresce_com_a_amostra_e_com_o_efeito(self):
+        self.assertLess(estatistica.poder_aproximado(30, 0.2),
+                        estatistica.poder_aproximado(200, 0.2))
+        self.assertLess(estatistica.poder_aproximado(100, 0.1),
+                        estatistica.poder_aproximado(100, 0.5))
+
+    def test_poder_para_efeito_grande_e_alto_com_cem_julgamentos(self):
+        # É a leitura que o manual promete: ~100 julgamentos por população
+        # detectam efeitos grandes com folga e efeitos desprezíveis quase nunca.
+        self.assertGreater(estatistica.poder_aproximado(100, 0.5), 0.99)
+        self.assertLess(estatistica.poder_aproximado(100, 0.1), 0.35)
+
+    def test_tamanho_de_amostra_e_a_inversa_do_poder(self):
+        n = estatistica.tamanho_amostra_necessario(0.35, poder=0.8)
+        self.assertGreaterEqual(estatistica.poder_aproximado(n, 0.35), 0.8)
+        self.assertLess(estatistica.poder_aproximado(n - 3, 0.35), 0.8)
+
+    def test_ic_do_alpha_contem_o_ponto_estimado(self):
+        dados = {i: [3, 3] for i in range(10)}
+        dados.update({20 + i: [1, 2] for i in range(6)})
+        dados.update({40 + i: [5, 4] for i in range(6)})
+        alpha = estatistica.alpha_krippendorff(dados)
+        baixo, alto = estatistica.ic_alpha_krippendorff(dados, repeticoes=300)
+        self.assertIsNotNone(baixo)
+        self.assertLessEqual(baixo, alpha)
+        self.assertGreaterEqual(alto, alpha)
+
+    def test_ic_do_alpha_e_none_sem_unidades_suficientes(self):
+        # Reportar um intervalo a partir de duas unidades sugeriria precisão
+        # que não existe.
+        baixo, alto = estatistica.ic_alpha_krippendorff({1: [3, 4], 2: [2, 2]})
+        self.assertIsNone(baixo)
+        self.assertIsNone(alto)

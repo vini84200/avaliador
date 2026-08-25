@@ -8,10 +8,18 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "whitenoise>=6.7",
     "gunicorn>=23.0",
-    # Leitura de Parquet no assistente de importação. É a única dependência
-    # pesada do projeto; se for um problema no seu ambiente, remova-a — a
-    # plataforma degrada com mensagem clara e segue aceitando JSON e CSV.
+    # Leitura de Parquet no assistente de importação. Se for um problema no seu
+    # ambiente, remova-a — a plataforma degrada com mensagem clara e segue
+    # aceitando JSON e CSV.
     "pyarrow>=18.0",
+    # Toda a estatística vem de bibliotecas consolidadas, e nenhuma é
+    # implementada aqui: o produto final da plataforma é um p-valor, e uma
+    # rotina própria seria mais uma coisa a manter correta sozinha. Não são
+    # opcionais — sem elas a análise não roda. O custo é uma imagem bem maior,
+    # aceito conscientemente.
+    "scipy>=1.14",          # testes de postos, bootstrap, distribuições
+    "statsmodels>=0.14",    # correção de Holm para múltiplas comparações
+    "krippendorff>=0.8",    # alpha de concordância entre avaliadores
 ]
 
 [tool.uv]
