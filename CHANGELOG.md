@@ -1,5 +1,21 @@
 # Registro de mudanças
 
+## [0.4.0](https://github.com/vini84200/avaliador/compare/v0.3.0...v0.4.0) (2026-08-25)
+
+### Features
+
+* **admin:** reformula o painel e a tela de auditoria ([dc85dd6](https://github.com/vini84200/avaliador/commit/dc85dd6584ac0c59cefcfafeb49b92111e85ac54))
+* **auditoria:** ancora a cadeia automaticamente, sem intervenção humana ([6de66a2](https://github.com/vini84200/avaliador/commit/6de66a211ad3fef165037aa867b7d5c6e0c639ca))
+* **auditoria:** registra a que texto de termo cada avaliador consentiu ([d763687](https://github.com/vini84200/avaliador/commit/d7636879d9cc85195df23439fd928e8eee1e198e))
+* **release:** add comments submission option in release configuration ([26abe3c](https://github.com/vini84200/avaliador/commit/26abe3c08425c7e26cca7328c6d327368fff4a8d))
+
+### Bug Fixes
+
+* **amostragem:** sessão de calibração ficava sem fila alguma ([1bc0c8d](https://github.com/vini84200/avaliador/commit/1bc0c8deed305d23dbe79ca5f62642fa08600d01))
+* **auditoria:** corrige condição de corrida em registrar() que derrubava a chamada ([0bbfc5c](https://github.com/vini84200/avaliador/commit/0bbfc5c8ee9b8bc72cebf08e0577946df12a87d7))
+* **auditoria:** sorteio por linha de comando não selava a semente ([a1c767d](https://github.com/vini84200/avaliador/commit/a1c767dd7c2799a5f23b6146f4527cb619036f73))
+* **exemplos:** gera o CSV com fim de linha LF ([9fc16bd](https://github.com/vini84200/avaliador/commit/9fc16bde79461e215034f39a68ffb418d185f4a5))
+
 ## [0.3.0](https://github.com/vini84200/avaliador/compare/v0.2.0...v0.3.0) (2026-08-25)
 
 ### Features
