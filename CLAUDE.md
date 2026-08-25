@@ -175,6 +175,7 @@ domain, write a management command that builds a JSON dict per item and calls
 | `forms.py` | Management forms |
 | `exportacao.py` | Long-format CSV export + generated R analysis script |
 | `graficos.py` | Server-side SVG diverging bar charts for the analysis |
+| `auditoria.py` | Hash-chained audit log, seed commit-reveal, 12 protocol rules, external anchoring |
 | `tests.py` | Protocol guarantees — see class names below |
 
 ### Core domain concepts (see MANUAL.md §1 for full detail)
@@ -240,6 +241,19 @@ not implementation details to refactor away:
   definition* (brute-force pair counting for Cliff's delta, exact permutation
   for Mann-Whitney, the coincidence matrix for Krippendorff's alpha, the
   sequential definition for Holm). Keep that shape when adding adapters.
+- **The audit chain is tamper-*evident*, not tamper-proof.** `auditoria.py`
+  chains events by hash per study, but it lives in the same DB as the data —
+  anyone with write access can rewrite an event and recompute the chain. What
+  makes it proof is the external anchor (OpenTimestamps). Say so in any
+  user-facing text; the LLM report already does. Never claim more.
+- **The seed seal is UI-level.** The platform stores `Pesquisa.semente` at all
+  times (it needs it to draw). The cryptographic guarantee is *immutability*
+  (the commitment `H(semente‖sal)` is in the chain from draw time), not secrecy.
+  Do not reintroduce the seed into `CAMPOS_DO_PROTOCOLO`, admin forms, success
+  messages or command stdout — it leaked in five places and each was closed.
+- **The draw must stay determined by the seed alone.** `amostragem.py` orders
+  its querysets by `id` explicitly; that ordering is part of the proof, not
+  style. Without it an auditor cannot recompute queues from the revealed seed.
 - **Guard `nan` at every library boundary.** `scipy.stats.kruskal` and
   `mannwhitneyu` return `nan` (not an exception) when all values are identical
   — a real case here, e.g. every evaluator giving the same score. Propagating

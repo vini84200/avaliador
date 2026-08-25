@@ -490,6 +490,39 @@ agrupamentos que ele não procuraria sozinho, criando a percepção que pretendi
 É percepção autodeclarada, não um índice formal de cegamento: mede se alguém achou
 que notou padrões, não se acertaria a origem. Reporte-a junto dos resultados.
 
+### Auditoria
+
+Cada decisão do estudo — sorteio, abertura, alteração de protocolo, exclusão,
+gabarito, exportação, desbloqueio — vira um evento numa cadeia em que cada elo
+carrega o hash do anterior. Alterar um registro antigo invalida todos os
+posteriores, e a verificação aponta o elo exato.
+
+A tela `/p/<slug>/auditoria/` mostra a integridade da cadeia, as âncoras, o
+resultado de doze verificações automáticas e o log completo. Dali saem:
+
+- **Exportar JSON** — registro completo, suficiente para conferência independente
+- **Registro para inspeção** — texto com as regras no topo, depois o resultado
+  automático, o log e o algoritmo para refazer a conta sem a plataforma
+
+**A semente do sorteio fica selada** por um compromisso `H(semente‖sal)`
+registrado na cadeia, e é revelada no desbloqueio. Isso impede sortear, olhar o
+resultado e sortear de novo até a alocação agradar.
+
+**Ancore a ponta da cadeia.** Este é o passo que transforma o registro em prova:
+
+```bash
+docker compose exec web python manage.py ancorar_auditoria minha-pesquisa
+docker compose exec web python manage.py atualizar_ancoras
+```
+
+O carimbo nasce pendente e só vira atestação no Bitcoin algumas horas depois —
+daí os dois comandos. Anote também o hash da ponta no caderno do experimento:
+custa nada e não depende de rede.
+
+**Sem âncora, o registro é de boa-fé, não prova.** A cadeia vive no mesmo banco
+que os dados: quem tem acesso de escrita reescreve um evento e recalcula tudo.
+É a âncora externa — que você não controla — que fixa o estado no tempo.
+
 ### Desbloqueio
 
 O botão exige **as conclusões da leitura cega por escrito**, em termos de A, B,
@@ -640,6 +673,8 @@ análise segundo o protocolo original **e** segundo o alterado.
 | `criar_avaliadores <slug> nome...` | Cria contas e participações |
 | `criar_pesquisador <nome>...` | Cria conta com acesso à gestão |
 | `sortear_filas <slug> [--substituir]` | Monta as filas |
+| `ancorar_auditoria <slug>` | Carimba a ponta da cadeia num serviço externo de tempo |
+| `atualizar_ancoras [slug]` | Promove âncoras pendentes a confirmadas |
 | `analisar_pesquisa <slug>` | Análise no terminal |
 | `importar_extracao` | Integração de ontologia (aplicação opcional) |
 | `criar_treino <slug> --execucao ...` | Idem, para calibração |
@@ -677,6 +712,7 @@ genérico `importar_itens`. **Nada no núcleo precisa mudar.**
 | `forms.py` | Formulários da gestão |
 | `exportacao.py` | CSV em formato longo e script de análise confirmatória |
 | `graficos.py` | Barras divergentes em SVG, para a análise |
+| `auditoria.py` | Cadeia de hashes, compromisso da semente, regras e ancoragem |
 | `tests.py` | Garantias do desenho, verificadas |
 
 Para adaptar a outro domínio, escreva um comando de importação que gere o JSON

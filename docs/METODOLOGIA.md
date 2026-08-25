@@ -209,6 +209,20 @@ divergência — não o número final — é o resultado principal a ser
 comunicado. O mesmo vale para exclusão de itens (`Item.excluido`), sujeita
 à mesma regra e à mesma análise paralela.
 
+**Mitigação adicional — registro auditável.** Todas as decisões do estudo são
+gravadas numa cadeia em que cada evento carrega o hash do anterior
+(`avaliacoes/auditoria.py`), e doze regras conferem mecanicamente as
+invariantes do protocolo — entre elas que nenhuma exclusão foi decidida depois
+do desbloqueio e que as conclusões cegas precedem a revelação. A semente do
+sorteio fica selada por um compromisso criptográfico até o desbloqueio, o que
+impede escolher a aleatorização em vez de sorteá-la.
+
+O limite precisa ser declarado junto: a cadeia vive no mesmo banco que os dados,
+e quem tem acesso de escrita pode reescrevê-la inteira. O que a torna prova é a
+ancoragem externa do hash da ponta num carimbo de tempo — sem ela, o registro é
+de boa-fé. É a mesma lógica de um pré-registro: o valor não está em escrever a
+hipótese, e sim em depositá-la onde não dá para mudar depois [@nosek2018].
+
 **Mitigação adicional — registro de protocolo.** Uma variante silenciosa do
 mesmo problema é alterar o roteiro depois que a coleta começou: as respostas
 dadas antes e depois passam a medir coisas diferentes, sem que nada no

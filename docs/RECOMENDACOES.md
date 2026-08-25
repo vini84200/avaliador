@@ -22,6 +22,12 @@ estimado de implementação, dado o padrão de código existente.
 > scipy, statsmodels e o pacote `krippendorff` — ver **§5. Migração para
 > bibliotecas consolidadas**, que reverte a recomendação original do item 1.10
 > e um dos pontos de §4.
+>
+> **Estado em 25/08/2026 (segunda rodada):** os itens de baixa prioridade
+> restantes (1.5, 1.8, 1.9, 2.5) foram aplicados, e o 2.4 foi substituído por um
+> sistema de auditoria bem maior que o originalmente proposto — ver
+> **§6. Auditoria criptográfica**. Só o 2.6 (verificar texto livre na exportação)
+> e o 2.7 (internacionalização, desaconselhado) seguem em aberto.
 
 ---
 
@@ -407,3 +413,58 @@ devolvem `nan` (não levantam) quando todos os valores são idênticos — caso 
 aqui, quando todos os avaliadores dão a mesma nota. Propagar esse `nan`
 quebraria a correção de Holm e a exibição. Toda fronteira com biblioteca precisa
 dessa guarda, e há teste para ela.
+
+---
+
+## 6. Auditoria criptográfica (25/08/2026)
+
+O item 2.4 pedia apenas expor o `LogEntry` do Django no painel. Foi substituído
+por um sistema próprio, bem mais ambicioso.
+
+**Cadeia de hashes.** Cada decisão do estudo vira um evento que carrega o hash
+do anterior (`avaliacoes/auditoria.py`, modelo `EventoAuditoria`). Alterar um
+registro antigo invalida todos os posteriores, e a verificação aponta a
+sequência exata do elo quebrado. A cadeia é por pesquisa, para que a exportação
+de um estudo seja verificável isoladamente.
+
+**Compromisso sobre a semente.** Antes do primeiro sorteio a plataforma sela a
+semente por `H(semente‖sal)`, registrado na cadeia, e a revela no desbloqueio.
+Impede sortear, olhar o resultado e sortear de novo até a alocação agradar —
+escolha que hoje seria invisível no estudo final. Junto vão digests das entradas
+e do plano, sem os quais a revelação provaria só que a semente não mudou, sem
+permitir recomputar as filas.
+
+**Doze regras automáticas** conferem as invariantes do protocolo (integridade,
+compromisso, filas, protocolo estável, exclusões antes do desbloqueio,
+conclusões cegas, gabarito, re-sorteio, consentimento, reabertura, versões,
+exportação na fase cega). Cada uma carrega o enunciado e o porquê.
+
+**Telas e saídas:** `/p/<slug>/auditoria/`, exportação JSON e um relatório em
+texto para inspeção automatizada, com as regras **antes** do log — quem lê o log
+primeiro já forma juízo antes de saber o que procurar.
+
+**Ancoragem externa** por OpenTimestamps, com comandos `ancorar_auditoria` e
+`atualizar_ancoras`.
+
+### O limite, declarado
+
+A cadeia vive no mesmo banco que os dados. **Quem tem acesso de escrita reescreve
+um evento e recalcula tudo, e nada na plataforma detectaria.** O que transforma o
+registro em prova é a âncora externa. Sem âncora, o documento é registro de
+boa-fé, não prova de integridade — e o relatório diz isso ao leitor em vez de
+deixá-lo supor o contrário.
+
+O mesmo vale para o selo da semente: a plataforma guarda a semente o tempo todo,
+porque precisa dela para sortear. O selo é da interface. A garantia
+criptográfica é de **imutabilidade**, não de sigilo.
+
+### Dois furos encontrados no caminho
+
+- **O sorteio não era determinado só pela semente.** Os querysets de itens e
+  participações não declaravam ordem, então a ordem vinha do banco. Revelar a
+  semente não teria permitido a ninguém recomputar as filas. Corrigido antes da
+  cadeia, porque sem isso ela certificaria algo que não se sustenta.
+- **Vários pontos de mudança de estado não passavam por serviço algum**:
+  exclusão de avaliador e de item eram `list_editable` puro; gabarito de
+  item-ouro ficava fora do snapshot do protocolo; `destravar_protocolo` recebia
+  o usuário e o descartava; e as ações em lote não passavam quem decidiu.
