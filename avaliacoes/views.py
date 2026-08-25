@@ -372,6 +372,7 @@ def auditoria_ver(request, slug):
         "regras": vereditos,
         "resumo": auditoria.resumo_das_regras(vereditos),
         "eventos": pesquisa.eventos.order_by("sequencia"),
+        "ancoras": pesquisa.ancoras.all(),
     })
 
 

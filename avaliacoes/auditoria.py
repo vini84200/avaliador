@@ -476,3 +476,137 @@ def relatorio_para_llm(pesquisa):
         "",
     ]
     return "\n".join(linhas)
+
+
+# ------------------------------------------------------- ancoragem externa
+#
+# A cadeia liga os eventos entre si. A âncora liga a cadeia ao mundo.
+#
+# Sem ancoragem, quem tem escrita no banco reescreve um evento e recalcula todos
+# os hashes seguintes, e o registro continua parecendo íntegro. Carimbar o hash
+# da ponta num terceiro que o pesquisador não controla fixa aquele estado num
+# instante — e a partir daí qualquer alteração retroativa fica detectável por
+# quem guardou a âncora.
+#
+# OpenTimestamps foi escolhido por não exigir conta, chave nem contrato: o hash
+# vai para servidores de calendário públicos e acaba agregado numa transação
+# Bitcoin. A contrapartida é que a prova nasce PENDENTE e só vira atestação
+# algumas horas depois, quando o bloco fecha.
+
+CALENDARIOS = (
+    "https://a.pool.opentimestamps.org",
+    "https://b.pool.opentimestamps.org",
+)
+
+
+def ancorar(pesquisa, usuario=None, calendarios=CALENDARIOS, tempo_limite=15):
+    """Carimba a ponta da cadeia. Devolve [(nível, mensagem)].
+
+    Falhar aqui nunca pode interromper um estudo: sem rede, a mensagem diz o
+    que ficou por fazer e a âncora manual continua disponível.
+    """
+    from .models import AncoraAuditoria, EventoAuditoria
+
+    ultimo = EventoAuditoria.objects.filter(pesquisa=pesquisa).order_by("-sequencia").first()
+    if ultimo is None:
+        return [("aviso", "Nada a ancorar: a cadeia ainda está vazia.")]
+
+    ja = pesquisa.ancoras.filter(
+        hash_ancorado=ultimo.hash, estado__in=[AncoraAuditoria.Estado.PENDENTE,
+                                               AncoraAuditoria.Estado.CONFIRMADA]).first()
+    if ja:
+        return [("aviso", f"A ponta atual já está ancorada (âncora de {ja.momento:%d/%m/%Y}).")]
+
+    ancora = AncoraAuditoria(
+        pesquisa=pesquisa, sequencia_ancorada=ultimo.sequencia, hash_ancorado=ultimo.hash)
+    try:
+        ancora.prova = _carimbar(ultimo.hash, calendarios, tempo_limite)
+        ancora.estado = AncoraAuditoria.Estado.PENDENTE
+        ancora.detalhe = "Aguardando a atestação no Bitcoin (algumas horas)."
+        ancora.save()
+    except Exception as erro:  # rede fora, calendário fora, formato inesperado
+        ancora.estado = AncoraAuditoria.Estado.FALHOU
+        ancora.detalhe = str(erro)[:300]
+        ancora.save()
+        return [("erro",
+                 f"Não foi possível carimbar agora ({erro}). O estudo segue normalmente — "
+                 f"anote o hash da ponta ({ultimo.hash[:16]}…) fora da plataforma e tente "
+                 f"o carimbo depois.")]
+
+    registrar(pesquisa, "cadeia_ancorada", {
+        "sequencia": ultimo.sequencia, "hash": ultimo.hash, "servico": "opentimestamps",
+    }, usuario)
+    return [("sucesso",
+             f"Ponta da cadeia carimbada até o evento #{ultimo.sequencia}. A prova fica "
+             f"pendente até a confirmação no Bitcoin — rode 'atualizar_ancoras' depois.")]
+
+
+def _carimbar(hash_hex, calendarios, tempo_limite):
+    """Submete o hash aos calendários e devolve a prova serializada."""
+    from opentimestamps.calendar import RemoteCalendar
+    from opentimestamps.core.timestamp import DetachedTimestampFile, Timestamp
+    from opentimestamps.core.op import OpSHA256
+    from opentimestamps.core.serialize import BytesSerializationContext
+
+    digest_bytes = bytes.fromhex(hash_hex)
+    timestamp = Timestamp(digest_bytes)
+
+    erros = []
+    for url in calendarios:
+        try:
+            calendario = RemoteCalendar(url)
+            calendario.timeout = tempo_limite
+            timestamp.merge(calendario.submit(digest_bytes))
+        except Exception as erro:
+            erros.append(f"{url}: {erro}")
+    if not timestamp.attestations and not timestamp.ops:
+        raise RuntimeError("; ".join(erros) or "nenhum calendário respondeu")
+
+    detached = DetachedTimestampFile(OpSHA256(), timestamp)
+    contexto = BytesSerializationContext()
+    detached.serialize(contexto)
+    return contexto.getbytes()
+
+
+def atualizar_ancoras(pesquisa=None):
+    """Promove âncoras pendentes a confirmadas quando o Bitcoin já as atestou."""
+    from .models import AncoraAuditoria
+
+    consulta = AncoraAuditoria.objects.filter(estado=AncoraAuditoria.Estado.PENDENTE)
+    if pesquisa is not None:
+        consulta = consulta.filter(pesquisa=pesquisa)
+
+    mensagens = []
+    for ancora in consulta:
+        try:
+            confirmada, detalhe = _conferir_atestacao(bytes(ancora.prova or b""))
+        except Exception as erro:
+            mensagens.append(("aviso", f"Âncora #{ancora.pk}: não deu para conferir ({erro})."))
+            continue
+        if confirmada:
+            ancora.estado = AncoraAuditoria.Estado.CONFIRMADA
+            ancora.detalhe = detalhe
+            ancora.save(update_fields=["estado", "detalhe"])
+            mensagens.append(("sucesso", f"Âncora #{ancora.pk} confirmada: {detalhe}"))
+        else:
+            mensagens.append(("aviso", f"Âncora #{ancora.pk} ainda pendente."))
+    if not mensagens:
+        mensagens.append(("aviso", "Nenhuma âncora pendente."))
+    return mensagens
+
+
+def _conferir_atestacao(prova):
+    """A prova já contém atestação do Bitcoin?"""
+    from opentimestamps.core.notary import BitcoinBlockHeaderAttestation, PendingAttestation
+    from opentimestamps.core.serialize import BytesDeserializationContext
+    from opentimestamps.core.timestamp import DetachedTimestampFile
+
+    if not prova:
+        return False, "sem prova guardada"
+    detached = DetachedTimestampFile.deserialize(BytesDeserializationContext(prova))
+    for _msg, atestacao in detached.timestamp.all_attestations():
+        if isinstance(atestacao, BitcoinBlockHeaderAttestation):
+            return True, f"atestada no bloco Bitcoin {atestacao.height}"
+        if isinstance(atestacao, PendingAttestation):
+            continue
+    return False, "ainda só com atestação pendente"

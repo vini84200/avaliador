@@ -2094,3 +2094,73 @@ class TestesRecomendacoesRestantes(BaseComPesquisa):
         self.assertIn("fim", metades)
         self.assertGreater(metades["inicio"]["n"], 0)
         self.assertGreater(metades["fim"]["n"], 0)
+
+
+class TestesAncoragem(BaseComPesquisa):
+    """A âncora é o que transforma a cadeia em prova — e falhar não pode custar o estudo."""
+
+    def test_sem_rede_a_falha_e_registrada_e_nao_interrompe(self):
+        from . import auditoria
+        from .models import AncoraAuditoria
+
+        self.montar()
+        auditoria.registrar(self.pesquisa, "coleta_aberta")
+
+        # Calendário inexistente: é o cenário de máquina sem rede.
+        resultado = auditoria.ancorar(
+            self.pesquisa, calendarios=("https://calendario.invalido.invalido",),
+            tempo_limite=1)
+
+        self.assertEqual(resultado[0][0], "erro")
+        self.assertIn("segue normalmente", resultado[0][1],
+                      "a mensagem precisa deixar claro que o estudo não foi interrompido")
+        # A tentativa fica registrada, com o hash que ficou por ancorar.
+        ancora = AncoraAuditoria.objects.get(pesquisa=self.pesquisa)
+        self.assertEqual(ancora.estado, AncoraAuditoria.Estado.FALHOU)
+        self.assertEqual(ancora.hash_ancorado, auditoria.ponta(self.pesquisa))
+        # E a cadeia continua íntegra: ancorar não mexe nos eventos.
+        self.assertTrue(auditoria.verificar_cadeia(self.pesquisa)["integra"])
+
+    def test_cadeia_vazia_nao_tem_o_que_ancorar(self):
+        from . import auditoria
+
+        self.montar()
+        resultado = auditoria.ancorar(self.pesquisa)
+        self.assertEqual(resultado[0][0], "aviso")
+        self.assertIn("vazia", resultado[0][1])
+
+    def test_atualizar_sem_ancoras_pendentes_nao_quebra(self):
+        from . import auditoria
+
+        self.montar()
+        resultado = auditoria.atualizar_ancoras(self.pesquisa)
+        self.assertEqual(resultado[0][0], "aviso")
+
+    def test_ancora_confirmada_e_reconhecida_pela_prova(self):
+        """Uma prova com atestação de bloco é promovida a confirmada."""
+        from opentimestamps.core.notary import BitcoinBlockHeaderAttestation
+        from opentimestamps.core.op import OpSHA256
+        from opentimestamps.core.serialize import BytesSerializationContext
+        from opentimestamps.core.timestamp import DetachedTimestampFile, Timestamp
+
+        from . import auditoria
+        from .models import AncoraAuditoria
+
+        self.montar()
+        evento = auditoria.registrar(self.pesquisa, "coleta_aberta")
+
+        # Monta uma prova já atestada, como a que existiria após a confirmação.
+        marca = Timestamp(bytes.fromhex(evento.hash))
+        marca.attestations.add(BitcoinBlockHeaderAttestation(800000))
+        contexto = BytesSerializationContext()
+        DetachedTimestampFile(OpSHA256(), marca).serialize(contexto)
+
+        ancora = AncoraAuditoria.objects.create(
+            pesquisa=self.pesquisa, sequencia_ancorada=evento.sequencia,
+            hash_ancorado=evento.hash, prova=contexto.getbytes(),
+            estado=AncoraAuditoria.Estado.PENDENTE)
+
+        auditoria.atualizar_ancoras(self.pesquisa)
+        ancora.refresh_from_db()
+        self.assertEqual(ancora.estado, AncoraAuditoria.Estado.CONFIRMADA)
+        self.assertIn("800000", ancora.detalhe)

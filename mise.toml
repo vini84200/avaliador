@@ -36,3 +36,7 @@ run = "npx release-it"
 [tasks.lancar-ensaio]
 description = "Ensaia o lançamento sem alterar nada (dry-run)"
 run = "npx release-it --dry-run"
+
+[tasks.ancorar]
+description = "Carimba a ponta da cadeia de auditoria de uma pesquisa (slug como argumento)"
+run = "docker compose exec web python manage.py ancorar_auditoria"

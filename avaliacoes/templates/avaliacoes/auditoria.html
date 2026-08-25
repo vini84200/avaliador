@@ -31,6 +31,27 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
   {% endif %}
 </div>
 
+<h2>Âncoras externas</h2>
+<div class="carta">
+  {% if ancoras %}
+    {% for ancora in ancoras %}
+      <div style="font-size:.9rem;margin-bottom:.5rem">
+        <strong class="{% if ancora.estado == 'confirmada' %}certo{% elif ancora.estado == 'falhou' %}errado{% endif %}">
+          {{ ancora.get_estado_display }}</strong>
+        — até o evento #{{ ancora.sequencia_ancorada }}, em {{ ancora.momento|date:"d/m/Y H:i" }}
+        <div class="sub"><code style="word-break:break-all">{{ ancora.hash_ancorado }}</code></div>
+        {% if ancora.detalhe %}<div class="sub">{{ ancora.detalhe }}</div>{% endif %}
+      </div>
+    {% endfor %}
+    <p class="sub" style="margin:.4rem 0 0">Com OpenTimestamps a prova nasce pendente: o
+    calendário responde na hora, mas a atestação no Bitcoin só existe algumas horas depois.
+    Rode <code>atualizar_ancoras</code> para promovê-las.</p>
+  {% else %}
+    <p style="margin:0" class="sub">Nenhuma âncora ainda. Sem ela, este registro é de boa-fé,
+    não prova de integridade — rode <code>ancorar_auditoria {{ pesquisa.slug }}</code>.</p>
+  {% endif %}
+</div>
+
 <h2>Semente do sorteio</h2>
 <div class="carta">
   {% if not pesquisa.semente_compromisso %}

@@ -567,6 +567,47 @@ class EventoAuditoria(models.Model):
         return f"#{self.sequencia} {self.tipo}"
 
 
+class AncoraAuditoria(models.Model):
+    """Carimbo de tempo externo sobre a ponta da cadeia.
+
+    É o que transforma a cadeia de "registro de boa-fé" em prova: a cadeia liga
+    os eventos entre si, mas vive no mesmo banco que os dados — quem tem escrita
+    reescreve tudo e recalcula. Ancorar o hash da ponta num terceiro que o
+    pesquisador não controla fixa aquele estado no tempo. A partir daí, alterar
+    qualquer evento anterior passa a ser detectável por quem tiver a âncora.
+
+    Com OpenTimestamps a prova nasce PENDENTE — o servidor de calendário
+    confirma na hora, mas a atestação no Bitcoin só existe algumas horas depois.
+    São dois passos, e a interface precisa dizer isso, senão a âncora parece
+    pronta antes de estar.
+    """
+
+    class Estado(models.TextChoices):
+        PENDENTE = "pendente", "Pendente (aguardando confirmação)"
+        CONFIRMADA = "confirmada", "Confirmada"
+        FALHOU = "falhou", "Falhou"
+
+    pesquisa = models.ForeignKey("Pesquisa", related_name="ancoras", on_delete=models.CASCADE)
+    momento = models.DateTimeField(default=timezone.now)
+    sequencia_ancorada = models.PositiveIntegerField(
+        help_text="Até qual evento da cadeia esta âncora cobre.")
+    hash_ancorado = models.CharField(max_length=64)
+    prova = models.BinaryField(
+        blank=True, null=True,
+        help_text="Prova OpenTimestamps (.ots). Guardada aqui para poder ser exportada "
+                  "junto do registro.")
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDENTE)
+    detalhe = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = "âncora de auditoria"
+        verbose_name_plural = "âncoras de auditoria"
+        ordering = ["-momento"]
+
+    def __str__(self):
+        return f"âncora até #{self.sequencia_ancorada} ({self.estado})"
+
+
 class RascunhoPesquisa(models.Model):
     """Estudo em construção pelo assistente, antes de virar uma `Pesquisa`.
 

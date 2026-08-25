@@ -17,9 +17,10 @@ dependencies = [
     # rotina própria seria mais uma coisa a manter correta sozinha. Não são
     # opcionais — sem elas a análise não roda. O custo é uma imagem bem maior,
     # aceito conscientemente.
-    "scipy>=1.14",          # testes de postos, bootstrap, distribuições
-    "statsmodels>=0.14",    # correção de Holm para múltiplas comparações
-    "krippendorff>=0.8",    # alpha de concordância entre avaliadores
+    "scipy>=1.14", # testes de postos, bootstrap, distribuições
+    "statsmodels>=0.14", # correção de Holm para múltiplas comparações
+    "krippendorff>=0.8", # alpha de concordância entre avaliadores
+    "opentimestamps>=0.4.5,<0.5",
 ]
 
 [tool.uv]
