@@ -90,8 +90,17 @@ def planejar_pesquisa(pesquisa, participacoes=None):
         return {}
 
     itens = Item.objects.filter(populacao__pesquisa=pesquisa).select_related("populacao")
-    normais = list(itens.filter(e_ouro=False).order_by("id"))
-    ouro = list(itens.filter(e_ouro=True).order_by("id"))
+    if pesquisa.modo_treino:
+        # Numa sessão de calibração todo item tem gabarito — é ele que ensina o
+        # critério, exibido após cada resposta. O conceito de item-ouro (gabarito
+        # escondido, misturado à fila, medindo atenção) não se aplica aqui: não há
+        # análise de população a proteger. Tratá-los como ouro deixaria a fila sem
+        # base alguma, e o sorteio devolveria zero filas em silêncio.
+        normais = list(itens.order_by("id"))
+        ouro = []
+    else:
+        normais = list(itens.filter(e_ouro=False).order_by("id"))
+        ouro = list(itens.filter(e_ouro=True).order_by("id"))
     if not normais:
         return {}
 

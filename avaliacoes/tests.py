@@ -2236,3 +2236,57 @@ class TestesVersaoNoRegistro(BaseComPesquisa):
                                  auditoria._versao_do_pyproject())
         finally:
             auditoria.versao_do_codigo.cache_clear()
+
+
+class TestesTreinoPelaImportacao(BaseComPesquisa):
+    """O caminho documentado no MANUAL §7 precisa produzir um treino utilizável.
+
+    Numa calibração todo item tem gabarito — é ele que ensina o critério. Como a
+    importação marca como item-ouro tudo que tem gabarito, o sorteio ficava sem
+    base e devolvia zero filas, em silêncio.
+    """
+
+    def _treino_importado(self):
+        from .servicos import criar_pesquisa_de_definicao, importar_registros
+
+        treino = criar_pesquisa_de_definicao({
+            "nome": "Calibração", "slug": "calib", "modo_treino": True,
+            "cega_dupla": False, "itens_por_avaliador": 3, "fracao_sobreposicao": 1.0,
+            "fracao_reteste": 0, "itens_ouro_por_avaliador": 0,
+            "campos_exibicao": [{"chave": "t", "rotulo": "T", "tipo": "texto"}],
+            "perguntas": [{"codigo": "nota", "texto": "Nota?", "tipo": "escala",
+                           "opcoes": {"minimo": 1, "maximo": 5}}],
+            "populacoes": [{"nome": "exemplos"}],
+        })
+        importar_registros(
+            treino.populacoes.first(),
+            [{"id": f"t{i}", "t": f"item {i}",
+              "gabarito": {"nota": {"minimo": 4, "maximo": 5}},
+              "porque": "Porque sim."} for i in range(3)],
+            chave_externa="id", campo_gabarito="gabarito", campo_explicacao="porque")
+        return treino
+
+    def test_treino_importado_com_gabarito_gera_filas(self):
+        self.montar(n_avaliadores=1)
+        treino = self._treino_importado()
+        Participacao.objects.create(
+            pesquisa=treino, avaliador=self.participacoes[0].avaliador)
+
+        # Todos os itens têm gabarito, então todos foram marcados como ouro.
+        itens = Item.objects.filter(populacao__pesquisa=treino)
+        self.assertEqual(itens.filter(e_ouro=True).count(), 3)
+        self.assertEqual(itens.filter(e_ouro=False).count(), 0)
+
+        criadas = sortear(treino)
+        self.assertEqual(criadas, 3, "o treino ficou sem fila — todos os itens eram ouro")
+
+    def test_estudo_normal_continua_reservando_os_itens_ouro(self):
+        # A mudança vale só para modo_treino: num estudo real o item-ouro segue
+        # fora da base da fila, entrando pela cota própria.
+        self.montar(n_avaliadores=1, itens_por_avaliador=6, itens_ouro_por_avaliador=1,
+                    fracao_reteste=0)
+        planos = planejar_pesquisa(self.pesquisa)
+        fila = list(planos.values())[0]
+        normais = [item for item, tipo, _ in fila if tipo == Atribuicao.Tipo.NORMAL]
+        self.assertTrue(all(not item.e_ouro for item in normais),
+                        "item-ouro vazou para a parte normal da fila")
