@@ -36,14 +36,65 @@ fixada aqui e documentada no relatório de auditoria: JSON com chaves ordenadas,
 sem espaços, sem escapar não-ASCII. Mudar isso quebra a verificação de todos os
 registros já emitidos.
 """
+import functools
 import hashlib
 import json
+import subprocess
+import tomllib
+from pathlib import Path
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 # Hash de partida da cadeia. Só precisa ser um valor fixo e reconhecível.
 GENESE = "0" * 64
+
+
+@functools.lru_cache(maxsize=1)
+def versao_do_codigo():
+    """Qual versão do código produziu este registro.
+
+    Um evento de auditoria sem isso não permite responder à pergunta mais óbvia
+    de quem audita depois: "com qual código isto foi gerado?" — que importa
+    justamente quando o comportamento mudou entre versões.
+
+    A versão do pyproject é a de referência, mas sozinha ela engana: o código
+    em execução costuma estar à frente da última tag. Quando o repositório está
+    à mão, `git describe` acrescenta a distância até a tag e o commit, e sinaliza
+    `dirty` se há alteração não commitada rodando — que é exatamente o caso que
+    mais interessa a uma auditoria.
+
+    Em cache: o processo não muda de versão enquanto vive, e não vale um
+    subprocesso por evento.
+    """
+    versao = _versao_do_pyproject()
+    detalhe = _descricao_do_git()
+    if detalhe and detalhe not in (versao, f"v{versao}"):
+        return f"{versao} ({detalhe})"
+    return versao
+
+
+def _versao_do_pyproject():
+    try:
+        caminho = Path(settings.BASE_DIR) / "pyproject.toml"
+        with open(caminho, "rb") as arquivo:
+            return tomllib.load(arquivo)["project"]["version"]
+    except Exception:
+        # Sem pyproject legível, o registro continua — dizer "desconhecida" é
+        # melhor que impedir a gravação de um evento por causa do rótulo.
+        return "desconhecida"
+
+
+def _descricao_do_git():
+    try:
+        saida = subprocess.run(
+            ["git", "describe", "--tags", "--always", "--dirty"],
+            cwd=str(settings.BASE_DIR), capture_output=True, text=True, timeout=5,
+        )
+    except Exception:
+        return None
+    return saida.stdout.strip() if saida.returncode == 0 else None
 
 
 def canonicalizar(valor):
@@ -53,8 +104,12 @@ def canonicalizar(valor):
     )
 
 
-def calcular_hash(sequencia, momento, ator, tipo, dados, hash_anterior):
-    """O hash de um evento. Alterar a ordem ou o formato aqui invalida o passado."""
+def calcular_hash(sequencia, momento, ator, tipo, dados, hash_anterior, versao_codigo=""):
+    """O hash de um evento. Alterar a ordem ou o formato aqui invalida o passado.
+
+    A versão do código entra no hash de propósito: fora dele, seria possível
+    reescrever qual versão produziu um registro sem quebrar a cadeia.
+    """
     corpo = canonicalizar({
         "sequencia": sequencia,
         "momento": momento.isoformat() if hasattr(momento, "isoformat") else str(momento),
@@ -62,6 +117,7 @@ def calcular_hash(sequencia, momento, ator, tipo, dados, hash_anterior):
         "tipo": tipo,
         "dados": dados,
         "hash_anterior": hash_anterior,
+        "versao_codigo": versao_codigo or "",
     })
     return hashlib.sha256(corpo.encode("utf-8")).hexdigest()
 
@@ -93,10 +149,11 @@ def registrar(pesquisa, tipo, dados=None, usuario=None):
     if usuario is not None and getattr(usuario, "is_authenticated", False):
         ator = usuario.get_username()
 
+    versao = versao_do_codigo()
     return EventoAuditoria.objects.create(
         pesquisa=pesquisa, sequencia=sequencia, momento=momento, ator=ator,
-        tipo=tipo, dados=dados, hash_anterior=hash_anterior,
-        hash=calcular_hash(sequencia, momento, ator, tipo, dados, hash_anterior),
+        tipo=tipo, dados=dados, hash_anterior=hash_anterior, versao_codigo=versao,
+        hash=calcular_hash(sequencia, momento, ator, tipo, dados, hash_anterior, versao),
     )
 
 
@@ -127,7 +184,8 @@ def verificar_cadeia(pesquisa):
                 eventos, evento.sequencia,
                 "o elo não fecha com o evento anterior — a cadeia foi cortada ou reordenada.")
         esperado = calcular_hash(evento.sequencia, evento.momento, evento.ator,
-                                 evento.tipo, evento.dados, evento.hash_anterior)
+                                 evento.tipo, evento.dados, evento.hash_anterior,
+                                 evento.versao_codigo)
         if esperado != evento.hash:
             return _problema(
                 eventos, evento.sequencia,
@@ -368,7 +426,7 @@ def exportar_json(pesquisa):
         "cadeia": cadeia,
         "eventos": [
             {"sequencia": e.sequencia, "momento": e.momento, "ator": e.ator,
-             "tipo": e.tipo, "dados": e.dados,
+             "tipo": e.tipo, "dados": e.dados, "versao_codigo": e.versao_codigo,
              "hash_anterior": e.hash_anterior, "hash": e.hash}
             for e in eventos
         ],
@@ -398,6 +456,7 @@ def relatorio_para_llm(pesquisa):
         f"Estudo: {pesquisa.nome} ({pesquisa.slug})",
         f"Estado: {pesquisa.get_estado_display()}",
         f"Gerado em: {timezone.now().isoformat()}",
+        f"Versão do código que gerou este relatório: {versao_do_codigo()}",
         "",
         "## 1. O QUE É ESTE DOCUMENTO",
         "",
@@ -451,6 +510,7 @@ def relatorio_para_llm(pesquisa):
         linhas += [
             f"[{evento.sequencia}] {evento.momento.isoformat()} "
             f"ator={evento.ator or '(não registrado)'} tipo={evento.tipo}",
+            f"    versão do código: {evento.versao_codigo or '(não registrada)'}",
             f"    dados: {canonicalizar(evento.dados)}",
             f"    hash: {evento.hash}",
             f"    anterior: {evento.hash_anterior}",
@@ -463,7 +523,8 @@ def relatorio_para_llm(pesquisa):
         "Para cada evento, em ordem de sequência:",
         "",
         '  corpo = json.dumps({"sequencia":…, "momento": ISO-8601, "ator":…,',
-        '                      "tipo":…, "dados":…, "hash_anterior":…},',
+        '                      "tipo":…, "dados":…, "hash_anterior":…,',
+        '                      "versao_codigo":…},',
         '                     sort_keys=True, separators=(",", ":"),',
         '                     ensure_ascii=False, default=str)',
         "  hash = sha256(corpo.encode('utf-8')).hexdigest()",

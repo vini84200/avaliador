@@ -2164,3 +2164,75 @@ class TestesAncoragem(BaseComPesquisa):
         ancora.refresh_from_db()
         self.assertEqual(ancora.estado, AncoraAuditoria.Estado.CONFIRMADA)
         self.assertIn("800000", ancora.detalhe)
+
+
+class TestesVersaoNoRegistro(BaseComPesquisa):
+    """Todo evento diz com qual código foi gerado, e isso entra no hash."""
+
+    def test_evento_grava_a_versao_do_codigo(self):
+        from . import auditoria
+
+        self.montar()
+        evento = auditoria.registrar(self.pesquisa, "coleta_aberta")
+        self.assertTrue(evento.versao_codigo)
+        self.assertEqual(evento.versao_codigo, auditoria.versao_do_codigo())
+
+    def test_versao_reflete_o_codigo_a_frente_da_tag(self):
+        """Gravar só a versão do pyproject engana quando o código está adiante.
+
+        É justamente o caso que interessa a uma auditoria: código em produção
+        alguns commits além da última tag, ou com alteração não commitada.
+        """
+        from . import auditoria
+
+        versao = auditoria.versao_do_codigo()
+        descricao = auditoria._descricao_do_git()
+        if descricao and descricao not in (versao, f"v{versao}"):
+            self.assertIn(descricao, versao,
+                          "a descrição do git precisa aparecer quando difere da tag")
+
+    def test_trocar_a_versao_de_um_evento_quebra_a_cadeia(self):
+        """Sem a versão no hash, daria para reescrever qual código gerou o registro."""
+        from . import auditoria
+        from .models import EventoAuditoria
+
+        self.montar()
+        auditoria.registrar(self.pesquisa, "coleta_aberta")
+        auditoria.registrar(self.pesquisa, "coleta_encerrada")
+        self.assertTrue(auditoria.verificar_cadeia(self.pesquisa)["integra"])
+
+        alvo = EventoAuditoria.objects.get(pesquisa=self.pesquisa, sequencia=1)
+        alvo.versao_codigo = "9.9.9"
+        alvo.save(update_fields=["versao_codigo"])
+
+        resultado = auditoria.verificar_cadeia(self.pesquisa)
+        self.assertFalse(resultado["integra"])
+        self.assertEqual(resultado["sequencia_do_problema"], 1)
+
+    def test_relatorio_mostra_a_versao_e_ensina_a_conferir(self):
+        from . import auditoria
+
+        self.montar()
+        auditoria.registrar(self.pesquisa, "coleta_aberta")
+        texto = auditoria.relatorio_para_llm(self.pesquisa)
+
+        self.assertIn("versão do código:", texto)
+        self.assertIn("Versão do código que gerou este relatório:", texto)
+        # As instruções de verificação precisam incluir o campo novo, senão
+        # ensinam uma conferência que falha.
+        self.assertIn("versao_codigo", texto)
+
+    def test_versao_sobrevive_a_ausencia_do_git(self):
+        # Sem repositório, o registro continua — dizer a versão do pyproject é
+        # melhor que impedir a gravação por causa do rótulo.
+        from unittest.mock import patch
+
+        from . import auditoria
+
+        auditoria.versao_do_codigo.cache_clear()
+        try:
+            with patch.object(auditoria, "_descricao_do_git", return_value=None):
+                self.assertEqual(auditoria.versao_do_codigo(),
+                                 auditoria._versao_do_pyproject())
+        finally:
+            auditoria.versao_do_codigo.cache_clear()

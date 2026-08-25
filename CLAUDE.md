@@ -246,6 +246,13 @@ not implementation details to refactor away:
   anyone with write access can rewrite an event and recompute the chain. What
   makes it proof is the external anchor (OpenTimestamps). Say so in any
   user-facing text; the LLM report already does. Never claim more.
+- **Every audit event records the code version that produced it**
+  (`EventoAuditoria.versao_codigo`, from `pyproject.toml` plus `git describe`
+  when the repo is present, including `-dirty`). It is **inside the hash**, so
+  rewriting which version produced a record breaks the chain. Any change to
+  `calcular_hash`'s inputs invalidates every event already recorded — if you
+  change it, say so and update section 5 of the LLM report, which teaches the
+  canonical algorithm, or it will teach a verification that fails.
 - **The seed seal is UI-level.** The platform stores `Pesquisa.semente` at all
   times (it needs it to draw). The cryptographic guarantee is *immutability*
   (the commitment `H(semente‖sal)` is in the chain from draw time), not secrecy.

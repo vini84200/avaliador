@@ -554,6 +554,11 @@ class EventoAuditoria(models.Model):
     ator = models.CharField(max_length=150, blank=True)
     tipo = models.CharField(max_length=50)
     dados = models.JSONField(default=dict, blank=True)
+    versao_codigo = models.CharField(
+        max_length=100, blank=True,
+        help_text="Versão do código que gerou o evento. Entra no hash: fora dele, daria "
+                  "para reescrever qual versão produziu um registro sem quebrar a cadeia.",
+    )
     hash_anterior = models.CharField(max_length=64)
     hash = models.CharField(max_length=64)
 

@@ -504,6 +504,12 @@ resultado de doze verificações automáticas e o log completo. Dali saem:
 - **Registro para inspeção** — texto com as regras no topo, depois o resultado
   automático, o log e o algoritmo para refazer a conta sem a plataforma
 
+Cada evento registra **qual versão do código o gerou** — a versão do
+`pyproject.toml` mais a descrição do git quando disponível, incluindo a marca
+`dirty` se havia alteração não commitada rodando. É a informação que responde à
+primeira pergunta de quem audita depois, e ela entra no hash: não dá para
+reescrever qual versão produziu um registro sem quebrar a cadeia.
+
 **A semente do sorteio fica selada** por um compromisso `H(semente‖sal)`
 registrado na cadeia, e é revelada no desbloqueio. Isso impede sortear, olhar o
 resultado e sortear de novo até a alocação agradar.
