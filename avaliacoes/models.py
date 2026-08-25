@@ -122,6 +122,29 @@ class Pesquisa(models.Model):
                   "em vez de presumir que ela não existiu.",
     )
 
+    # Compromisso criptográfico sobre a semente do sorteio.
+    #
+    # A plataforma guarda a semente o tempo todo — precisa dela para sortear.
+    # O selo é da interface, não do banco, e prometer o contrário seria falso.
+    # A garantia real é outra: `H(semente‖sal)` entra na cadeia de auditoria no
+    # momento do sorteio, então a semente não pode ser TROCADA depois sem
+    # quebrar a cadeia. É isso que impede escolher a semente que dá o resultado
+    # desejado e alegar que era a de sempre.
+    semente_sal = models.CharField(
+        max_length=64, blank=True,
+        help_text="Sal aleatório do compromisso. Revelado junto da semente, permite "
+                  "a qualquer um recomputar o hash e conferir.",
+    )
+    semente_compromisso = models.CharField(
+        max_length=64, blank=True,
+        help_text="H(semente‖sal), registrado na cadeia de auditoria no sorteio.",
+    )
+    semente_revelada_em = models.DateTimeField(
+        null=True, blank=True,
+        help_text="Quando a semente foi revelada. Acontece no desbloqueio da análise, "
+                  "que já é irreversível e já exige as conclusões cegas por escrito.",
+    )
+
     protocolo_versoes = models.JSONField(
         default=list, blank=True,
         help_text="Histórico do roteiro e dos parâmetros, gravado quando a coleta abre e a cada "
@@ -157,6 +180,11 @@ class Pesquisa(models.Model):
 
     def rotulo_populacao(self, populacao):
         return populacao.codigo if self.cega else f"{populacao.codigo} — {populacao.nome}"
+
+    @property
+    def semente_selada(self):
+        """Há compromisso registrado e a semente ainda não foi revelada."""
+        return bool(self.semente_compromisso) and self.semente_revelada_em is None
 
     def pode_desbloquear(self):
         """O desbloqueio exige as conclusões cegas registradas — é a única

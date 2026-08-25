@@ -98,10 +98,11 @@ class PesquisaAdmin(admin.ModelAdmin):
             "fields": ["itens_por_avaliador", "fracao_sobreposicao", "fracao_reteste",
                        "itens_ouro_por_avaliador", "semente"],
         }),
-        ("Cegamento", {"fields": ["cega_dupla", "conclusoes_cegas", "desbloqueada_em"]}),
+        ("Cegamento", {"fields": ["cega_dupla", "conclusoes_cegas", "desbloqueada_em",
+                                  "semente_compromisso", "semente_revelada_em"]}),
         ("Encadeamento", {"fields": ["modo_treino", "treino", "requer"]}),
     ]
-    readonly_fields = ["desbloqueada_em"]
+    readonly_fields = ["desbloqueada_em", "semente_compromisso", "semente_revelada_em"]
 
     # Campos que definem o estudo: editáveis enquanto ele é rascunho, fechados
     # depois que a coleta abre. Alterá-los no meio da coleta muda o que está
@@ -117,7 +118,25 @@ class PesquisaAdmin(admin.ModelAdmin):
         campos = list(super().get_readonly_fields(request, obj))
         if obj and protocolo_travado(obj):
             campos += self.CAMPOS_TRAVAVEIS
+        # As conclusões cegas são o registro do que se concluiu ANTES de saber
+        # quem é quem. Reescrevê-las depois do desbloqueio destruiria o único
+        # antídoto contra a reinterpretação retrospectiva.
+        if obj and obj.desbloqueada_em is not None:
+            campos.append("conclusoes_cegas")
         return campos
+
+    def get_fieldsets(self, request, obj=None):
+        """Some com a semente enquanto ela está selada.
+
+        Mostrá-la no formulário derrubaria o selo para quem conduz o estudo, que
+        é exatamente de quem ele protege — o compromisso existe para impedir a
+        escolha de semente que produz o resultado desejado.
+        """
+        fieldsets = [(titulo, dict(opcoes)) for titulo, opcoes in super().get_fieldsets(request, obj)]
+        if obj and obj.semente_selada:
+            for _titulo, opcoes in fieldsets:
+                opcoes["fields"] = [c for c in opcoes["fields"] if c != "semente"]
+        return fieldsets
 
     @admin.display(description="itens")
     def total_itens(self, obj):

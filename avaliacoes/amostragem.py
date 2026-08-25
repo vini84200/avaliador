@@ -74,13 +74,24 @@ def _sortear_por_populacao(itens, quantidade, aleatorio, equivalentes_usadas=Non
 
 
 def planejar_pesquisa(pesquisa, participacoes=None):
-    """Monta (sem gravar) a fila de cada participação. Devolve {participacao: [(item, tipo, original_idx)]}."""
-    participacoes = list(participacoes or pesquisa.participacoes.filter(ativa=True))
+    """Monta (sem gravar) a fila de cada participação. Devolve {participacao: [(item, tipo, original_idx)]}.
+
+    A ordenação explícita por `id` abaixo é parte da prova, não estética. Sem
+    ela, a ordem das linhas fica a critério do banco, e o sorteio deixa de ser
+    determinado pela semente — o que tornaria impossível a qualquer auditor
+    recomputar as filas a partir da semente revelada. Reprodutibilidade é o que
+    o desenho promete; ela precisa valer entre processos e entre bancos, não só
+    dentro da mesma execução.
+    """
+    participacoes = list(
+        participacoes or pesquisa.participacoes.filter(ativa=True).order_by("id")
+    )
     if not participacoes:
         return {}
 
-    normais = list(Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=False).select_related("populacao"))
-    ouro = list(Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=True).select_related("populacao"))
+    itens = Item.objects.filter(populacao__pesquisa=pesquisa).select_related("populacao")
+    normais = list(itens.filter(e_ouro=False).order_by("id"))
+    ouro = list(itens.filter(e_ouro=True).order_by("id"))
     if not normais:
         return {}
 

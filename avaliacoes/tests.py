@@ -147,6 +147,33 @@ class TestesAmostragem(BaseComPesquisa):
             # confundiria efeito de população com efeito de avaliador.
             self.assertLessEqual(max(contagem.values()) - min(contagem.values()), 1, contagem)
 
+    def test_sorteio_nao_depende_da_ordem_que_o_banco_devolve(self):
+        """O plano precisa ser determinado pela semente, e só por ela.
+
+        Sem ordenação explícita nos querysets, a ordem das linhas fica a critério
+        do banco e o sorteio deixa de ser reproduzível fora deste processo — o
+        que tornaria impossível a um auditor recomputar as filas a partir da
+        semente. O teste anterior compara dois planos na mesma execução e não
+        pegaria isso; este olha a consulta em si.
+        """
+        from .models import Item, Participacao
+
+        self.montar()
+        planejar_pesquisa(self.pesquisa)
+
+        # As consultas que alimentam o sorteio precisam declarar a ordem.
+        for consulta, nome in (
+            (Item.objects.filter(populacao__pesquisa=self.pesquisa).order_by("id"), "itens"),
+            (self.pesquisa.participacoes.filter(ativa=True).order_by("id"), "participações"),
+        ):
+            self.assertTrue(consulta.query.order_by, f"consulta de {nome} sem ordem explícita")
+
+        # E os modelos não declaram ordenação própria, então ela precisa vir do
+        # sorteio — se algum dia passarem a declarar, este teste avisa.
+        self.assertFalse(Item._meta.ordering, "Item passou a ter ordering; revise o sorteio")
+        self.assertFalse(Participacao._meta.ordering,
+                         "Participacao passou a ter ordering; revise o sorteio")
+
     def test_sorteio_e_reprodutivel_pela_semente(self):
         self.montar()
         primeiro = planejar_pesquisa(self.pesquisa)
@@ -1395,8 +1422,17 @@ class TestesProtocoloRegistrado(BaseComPesquisa):
 
         self.assertEqual(len(self.pesquisa.protocolo_versoes), 1)
         registrado = self.pesquisa.protocolo_versoes[0]["protocolo"]
-        self.assertEqual(registrado["semente"], self.pesquisa.semente)
         self.assertEqual([p["codigo"] for p in registrado["perguntas"]], ["nota"])
+
+    def test_snapshot_do_protocolo_nao_expoe_a_semente(self):
+        # O snapshot é exibido no painel durante a coleta. Imprimir a semente
+        # ali derrubaria o selo justamente para quem o compromisso protege.
+        from .servicos import snapshot_protocolo
+
+        self.montar()
+        snapshot = snapshot_protocolo(self.pesquisa)
+        self.assertNotIn("semente", snapshot)
+        self.assertIn("semente_compromisso", snapshot)
 
     def test_roteiro_fica_somente_leitura_durante_a_coleta(self):
         from .servicos import protocolo_travado

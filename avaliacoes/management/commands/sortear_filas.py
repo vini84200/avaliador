@@ -26,7 +26,9 @@ class Command(BaseCommand):
             raise CommandError("Nenhum avaliador ativo — inclua participações antes de sortear.")
 
         criadas = sortear(pesquisa, substituir=opcoes["substituir"])
+        # A semente não é impressa: ela fica selada até o desbloqueio, e o que
+        # prova que não mudou é o compromisso registrado na cadeia de auditoria.
         self.stdout.write(self.style.SUCCESS(
-            f"{criadas} atribuições criadas para {participacoes} avaliadores "
-            f"(semente {pesquisa.semente}; rodar de novo com a mesma semente reproduz o mesmo sorteio)."
+            f"{criadas} atribuições criadas para {participacoes} avaliadores. "
+            f"O sorteio é reproduzível a partir da semente, revelada no desbloqueio."
         ))

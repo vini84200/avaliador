@@ -278,8 +278,7 @@ def sortear_filas(pesquisa):
     if not criadas:
         return [("aviso", "Nada a sortear: todos os avaliadores já têm fila.")]
     return [("sucesso",
-             f"{criadas} atribuições criadas (semente {pesquisa.semente}). "
-             f"Quem já tinha fila não foi alterado.")]
+             f"{criadas} atribuições criadas. Quem já tinha fila não foi alterado.")]
 
 
 def abrir_coleta(pesquisa):
@@ -336,9 +335,13 @@ def reabrir_coleta(pesquisa):
 # e a ficar registrada, para que o relatório final possa apresentar as duas
 # versões, como o protocolo exige.
 
+# A semente NÃO entra aqui: o snapshot é exibido no painel durante a coleta, e
+# imprimir a semente ali derrubaria o selo. O que entra é o compromisso
+# `H(semente‖sal)`, que prova que ela não mudou sem revelá-la.
 CAMPOS_DO_PROTOCOLO = (
     "campos_exibicao", "itens_por_avaliador", "fracao_sobreposicao",
-    "fracao_reteste", "itens_ouro_por_avaliador", "semente", "cega_dupla",
+    "fracao_reteste", "itens_ouro_por_avaliador", "cega_dupla",
+    "semente_compromisso",
 )
 
 
