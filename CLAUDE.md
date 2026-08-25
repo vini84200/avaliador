@@ -104,9 +104,9 @@ Two rules that matter because they drive the version bump:
 Still commit or push only when asked; the convention governs *how* to write the
 commit, not *when* to make one.
 
-**Note:** commits before v0.1.0 do not follow this convention, so
-`release-it` computes no bump from them. The first release needs an explicit
-version (see below).
+The whole history follows this convention — the five pre-existing commits were
+reworded retroactively — so `release-it` derives the next version on its own
+with no explicit argument.
 
 ### Releasing with release-it
 
@@ -120,8 +120,8 @@ tags `vX.Y.Z`, pushes, and opens a GitHub release.
 ```bash
 mise run lancar-ensaio     # always do this first
 mise run lancar            # the real thing
-npx release-it minor       # force a specific bump when commits don't imply one
-npx release-it 1.0.0       # or an explicit version
+npx release-it minor       # override the bump the commits imply
+npx release-it 1.0.0       # or pin an explicit version
 ```
 
 What the config already enforces, so you do not have to check by hand:
