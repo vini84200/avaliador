@@ -1,0 +1,21 @@
+id,pergunta,pergunta_normalizada,resposta,fonte,topicos
+gama-001,Qual é a capital da Austrália?,capital-australia,"Camberra, embora Sydney seja bem mais conhecida.",Manual de referência interno,geografia
+gama-002,O que é fotossíntese?,fotossintese,Processo em que a planta usa luz do sol para produzir seu alimento.,Wikipédia (verificada),biologia
+gama-003,Qual é a velocidade da luz no vácuo?,velocidade-luz,Aproximadamente 300 mil quilômetros por segundo.,Livro-texto de ensino médio,física
+gama-004,Quando o Brasil se tornou independente?,independencia-brasil,"Em 1822, por Dom Pedro I.",Portal do MEC,história
+gama-005,Qual é a fórmula química da água?,agua-formula,H2O.,Enciclopédia Britânica,química
+gama-006,O que diz o teorema de Pitágoras?,teorema-pitagoras,Que a² = b² + c² num triângulo retângulo.,Manual de referência interno,matemática
+gama-007,Para que serve o DNA?,dna-funcao,Guarda a informação genética do organismo.,Wikipédia (verificada),biologia
+gama-008,O que é a lei da gravitação universal?,gravidade-newton,A atração entre dois corpos depende das massas e da distância.,Livro-texto de ensino médio,física
+gama-009,Qual a extensão da Floresta Amazônica?,amazonia-extensao,"Por volta de 5 milhões de km², em vários países da América do Sul.",Portal do MEC,geografia;meio ambiente
+gama-010,Quem descobriu a penicilina?,penicilina,"Alexander Fleming, por acaso, ao observar um fungo.",Enciclopédia Britânica,história;medicina
+gama-011,O que é inflação?,inflacao-definicao,Aumento geral dos preços ao longo do tempo.,Manual de referência interno,economia
+gama-012,Como funcionava a democracia ateniense?,democracia-atenas,Os cidadãos votavam diretamente nas decisões da cidade.,Wikipédia (verificada),história;política
+gama-013,O que é seleção natural?,evolucao-selecao,Os organismos mais adaptados ao ambiente deixam mais descendentes.,Livro-texto de ensino médio,biologia
+gama-014,Quais são as camadas da atmosfera?,camadas-atmosfera,"Troposfera, estratosfera, mesosfera, termosfera e exosfera.",Portal do MEC,geografia;física
+gama-015,O que foi a Revolução Industrial?,revolucao-industrial,"Mudança da produção manual para a industrial, a partir do século XVIII.",Enciclopédia Britânica,história;economia
+gama-016,Quantos planetas tem o Sistema Solar?,sistema-solar,"Oito planetas, depois da reclassificação de Plutão.",Manual de referência interno,astronomia
+gama-017,O que mede a escala de pH?,ph-definicao,"Mede o quanto uma solução é ácida ou básica, de 0 a 14.",Wikipédia (verificada),química
+gama-018,O que é a Constituição de 1988?,constituicao-1988,"A constituição brasileira em vigor, promulgada em 1988.",Livro-texto de ensino médio,direito;política
+gama-019,O que são fontes renováveis de energia?,energia-renovavel,"Fontes que se renovam naturalmente, como sol, vento e água.",Portal do MEC,meio ambiente
+gama-020,Como funciona uma vacina?,vacina-funcionamento,Ensina o corpo a se defender de um agente infeccioso antes do contato real.,Enciclopédia Britânica,medicina;biologia

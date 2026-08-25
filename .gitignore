@@ -19,6 +19,8 @@ staticfiles/
 media/
 *.csv
 !exemplo*.csv
+# Os dados de exemplo são material do repositório, não exportação de estudo.
+!exemplos/**
 
 # Ferramental de release (release-it). O package-lock.json É versionado, para
 # que a versão da ferramenta seja reprodutível.

@@ -1,0 +1,209 @@
+[
+  {
+    "id": "beta-001",
+    "pergunta": "Qual é a capital da Austrália?",
+    "pergunta_normalizada": "capital-australia",
+    "resposta": "Sydney, que é a maior cidade e o principal centro econômico do país.",
+    "fonte": "Manual de referência interno",
+    "topicos": [
+      "geografia"
+    ]
+  },
+  {
+    "id": "beta-002",
+    "pergunta": "O que é fotossíntese?",
+    "pergunta_normalizada": "fotossintese",
+    "resposta": "É quando a planta respira durante o dia e solta gás carbônico.",
+    "fonte": "Wikipédia (verificada)",
+    "topicos": [
+      "biologia"
+    ]
+  },
+  {
+    "id": "beta-003",
+    "pergunta": "Qual é a velocidade da luz no vácuo?",
+    "pergunta_normalizada": "velocidade-luz",
+    "resposta": "Cerca de mil quilômetros por segundo.",
+    "fonte": "Livro-texto de ensino médio",
+    "topicos": [
+      "física"
+    ]
+  },
+  {
+    "id": "beta-004",
+    "pergunta": "Quando o Brasil se tornou independente?",
+    "pergunta_normalizada": "independencia-brasil",
+    "resposta": "Em 1500, quando Cabral chegou ao litoral.",
+    "fonte": "Portal do MEC",
+    "topicos": [
+      "história"
+    ]
+  },
+  {
+    "id": "beta-005",
+    "pergunta": "Qual é a fórmula química da água?",
+    "pergunta_normalizada": "agua-formula",
+    "resposta": "CO₂, que é a molécula mais comum nos oceanos.",
+    "fonte": "Enciclopédia Britânica",
+    "topicos": [
+      "química"
+    ]
+  },
+  {
+    "id": "beta-006",
+    "pergunta": "O que diz o teorema de Pitágoras?",
+    "pergunta_normalizada": "teorema-pitagoras",
+    "resposta": "Que a soma dos ângulos de qualquer triângulo é 180 graus.",
+    "fonte": "Manual de referência interno",
+    "topicos": [
+      "matemática"
+    ]
+  },
+  {
+    "id": "beta-007",
+    "pergunta": "Para que serve o DNA?",
+    "pergunta_normalizada": "dna-funcao",
+    "resposta": "Serve para dar energia às células durante o exercício.",
+    "fonte": "Wikipédia (verificada)",
+    "topicos": [
+      "biologia"
+    ]
+  },
+  {
+    "id": "beta-008",
+    "pergunta": "O que é a lei da gravitação universal?",
+    "pergunta_normalizada": "gravidade-newton",
+    "resposta": "É a lei que diz que tudo cai para baixo com a mesma velocidade.",
+    "fonte": "Livro-texto de ensino médio",
+    "topicos": [
+      "física"
+    ]
+  },
+  {
+    "id": "beta-009",
+    "pergunta": "Qual a extensão da Floresta Amazônica?",
+    "pergunta_normalizada": "amazonia-extensao",
+    "resposta": "Fica inteiramente no Brasil e tem cerca de 100 mil km².",
+    "fonte": "Portal do MEC",
+    "topicos": [
+      "geografia",
+      "meio ambiente"
+    ]
+  },
+  {
+    "id": "beta-010",
+    "pergunta": "Quem descobriu a penicilina?",
+    "pergunta_normalizada": "penicilina",
+    "resposta": "Louis Pasteur, no século XIX, durante estudos sobre vacinas.",
+    "fonte": "Enciclopédia Britânica",
+    "topicos": [
+      "história",
+      "medicina"
+    ]
+  },
+  {
+    "id": "beta-011",
+    "pergunta": "O que é inflação?",
+    "pergunta_normalizada": "inflacao-definicao",
+    "resposta": "É quando o governo imprime dinheiro e a economia cresce mais rápido.",
+    "fonte": "Manual de referência interno",
+    "topicos": [
+      "economia"
+    ]
+  },
+  {
+    "id": "beta-012",
+    "pergunta": "Como funcionava a democracia ateniense?",
+    "pergunta_normalizada": "democracia-atenas",
+    "resposta": "Funcionava como hoje, com eleição de representantes por voto universal.",
+    "fonte": "Wikipédia (verificada)",
+    "topicos": [
+      "história",
+      "política"
+    ]
+  },
+  {
+    "id": "beta-013",
+    "pergunta": "O que é seleção natural?",
+    "pergunta_normalizada": "evolucao-selecao",
+    "resposta": "É quando os animais decidem se adaptar ao ambiente para sobreviver.",
+    "fonte": "Livro-texto de ensino médio",
+    "topicos": [
+      "biologia"
+    ]
+  },
+  {
+    "id": "beta-014",
+    "pergunta": "Quais são as camadas da atmosfera?",
+    "pergunta_normalizada": "camadas-atmosfera",
+    "resposta": "São duas: a de baixo, onde vivemos, e a de cima, onde ficam os satélites.",
+    "fonte": "Portal do MEC",
+    "topicos": [
+      "geografia",
+      "física"
+    ]
+  },
+  {
+    "id": "beta-015",
+    "pergunta": "O que foi a Revolução Industrial?",
+    "pergunta_normalizada": "revolucao-industrial",
+    "resposta": "Foi a revolução em que os operários tomaram as fábricas na Rússia.",
+    "fonte": "Enciclopédia Britânica",
+    "topicos": [
+      "história",
+      "economia"
+    ]
+  },
+  {
+    "id": "beta-016",
+    "pergunta": "Quantos planetas tem o Sistema Solar?",
+    "pergunta_normalizada": "sistema-solar",
+    "resposta": "Nove, contando Plutão, que é o menor deles.",
+    "fonte": "Manual de referência interno",
+    "topicos": [
+      "astronomia"
+    ]
+  },
+  {
+    "id": "beta-017",
+    "pergunta": "O que mede a escala de pH?",
+    "pergunta_normalizada": "ph-definicao",
+    "resposta": "Mede a temperatura de uma solução química em graus.",
+    "fonte": "Wikipédia (verificada)",
+    "topicos": [
+      "química"
+    ]
+  },
+  {
+    "id": "beta-018",
+    "pergunta": "O que é a Constituição de 1988?",
+    "pergunta_normalizada": "constituicao-1988",
+    "resposta": "É o conjunto de leis criado durante o período colonial português.",
+    "fonte": "Livro-texto de ensino médio",
+    "topicos": [
+      "direito",
+      "política"
+    ]
+  },
+  {
+    "id": "beta-019",
+    "pergunta": "O que são fontes renováveis de energia?",
+    "pergunta_normalizada": "energia-renovavel",
+    "resposta": "São as fontes que nunca acabam e não causam nenhum impacto ambiental.",
+    "fonte": "Portal do MEC",
+    "topicos": [
+      "meio ambiente"
+    ]
+  },
+  {
+    "id": "beta-020",
+    "pergunta": "Como funciona uma vacina?",
+    "pergunta_normalizada": "vacina-funcionamento",
+    "resposta": "Ela mata o vírus que já está no corpo da pessoa doente.",
+    "fonte": "Enciclopédia Britânica",
+    "topicos": [
+      "medicina",
+      "biologia"
+    ]
+  }
+]

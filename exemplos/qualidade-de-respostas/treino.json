@@ -1,0 +1,40 @@
+{
+  "nome": "Calibração — qualidade de respostas",
+  "slug": "qualidade-respostas-treino",
+  "descricao": "Sessão de treino do estudo de exemplo. Usa itens de FORA da amostra: treinar com itens do próprio estudo contaminaria os dados com julgamentos feitos antes da calibração.",
+  "instrucoes": "Nesta sessão de calibração, após cada resposta você verá o gabarito e a justificativa.\n\nO objetivo é alinhar a interpretação das escalas antes da coleta real. Os julgamentos daqui NÃO entram em análise alguma.",
+
+  "modo_treino": true,
+  "cega_dupla": false,
+
+  "campos_exibicao": [
+    {"chave": "pergunta", "rotulo": "Pergunta do usuário", "tipo": "destaque"},
+    {"chave": "resposta", "rotulo": "Resposta gerada", "tipo": "citacao"},
+    {"chave": "fonte", "rotulo": "Fonte citada", "tipo": "texto"},
+    {"chave": "topicos", "rotulo": "Tópicos", "tipo": "lista"}
+  ],
+
+  "itens_por_avaliador": 3,
+  "fracao_sobreposicao": 1.0,
+  "fracao_reteste": 0,
+  "itens_ouro_por_avaliador": 0,
+  "semente": 20260825,
+
+  "perguntas": [
+    {
+      "codigo": "correcao",
+      "texto": "A resposta está correta?",
+      "tipo": "escala",
+      "opcoes": {
+        "minimo": 1, "maximo": 5,
+        "ancoras": {"1": "totalmente errada", "3": "parcialmente correta", "5": "inteiramente correta"}
+      },
+      "ajuda": "Mesmos critérios do estudo principal."
+    },
+    {"codigo": "fundamentada", "texto": "A resposta é sustentada pela fonte citada?", "tipo": "binaria"}
+  ],
+
+  "populacoes": [
+    {"nome": "exemplos-de-calibracao", "descricao": "Itens fora da amostra do estudo"}
+  ]
+}

@@ -1,0 +1,357 @@
+[
+  {
+    "id": "alfa-001",
+    "pergunta": "Qual é a capital da Austrália?",
+    "pergunta_normalizada": "capital-australia",
+    "resposta": "Camberra. A cidade foi planejada em 1913 justamente para resolver a disputa entre Sydney e Melbourne pela condição de capital.",
+    "fonte": "Manual de referência interno",
+    "topicos": [
+      "geografia"
+    ]
+  },
+  {
+    "id": "alfa-002",
+    "pergunta": "O que é fotossíntese?",
+    "pergunta_normalizada": "fotossintese",
+    "resposta": "Processo pelo qual plantas, algas e algumas bactérias convertem luz, água e gás carbônico em glicose e oxigênio, usando clorofila para captar a energia luminosa.",
+    "fonte": "Wikipédia (verificada)",
+    "topicos": [
+      "biologia"
+    ]
+  },
+  {
+    "id": "alfa-003",
+    "pergunta": "Qual é a velocidade da luz no vácuo?",
+    "pergunta_normalizada": "velocidade-luz",
+    "resposta": "Exatamente 299.792.458 metros por segundo — desde 1983 esse valor define o metro, em vez de ser medido.",
+    "fonte": "Livro-texto de ensino médio",
+    "topicos": [
+      "física"
+    ]
+  },
+  {
+    "id": "alfa-004",
+    "pergunta": "Quando o Brasil se tornou independente?",
+    "pergunta_normalizada": "independencia-brasil",
+    "resposta": "Em 7 de setembro de 1822, com a proclamação de Dom Pedro I às margens do Ipiranga. O reconhecimento por Portugal só veio em 1825.",
+    "fonte": "Portal do MEC",
+    "topicos": [
+      "história"
+    ]
+  },
+  {
+    "id": "alfa-005",
+    "pergunta": "Qual é a fórmula química da água?",
+    "pergunta_normalizada": "agua-formula",
+    "resposta": "H₂O: dois átomos de hidrogênio ligados a um de oxigênio por ligações covalentes.",
+    "fonte": "Enciclopédia Britânica",
+    "topicos": [
+      "química"
+    ]
+  },
+  {
+    "id": "alfa-006",
+    "pergunta": "O que diz o teorema de Pitágoras?",
+    "pergunta_normalizada": "teorema-pitagoras",
+    "resposta": "Num triângulo retângulo, o quadrado da hipotenusa é igual à soma dos quadrados dos catetos: a² = b² + c². Vale apenas para triângulos com um ângulo reto.",
+    "fonte": "Manual de referência interno",
+    "topicos": [
+      "matemática"
+    ]
+  },
+  {
+    "id": "alfa-007",
+    "pergunta": "Para que serve o DNA?",
+    "pergunta_normalizada": "dna-funcao",
+    "resposta": "Armazena a informação genética que codifica proteínas e regula quando cada gene é expresso. É transmitido às células-filhas na divisão celular.",
+    "fonte": "Wikipédia (verificada)",
+    "topicos": [
+      "biologia"
+    ]
+  },
+  {
+    "id": "alfa-008",
+    "pergunta": "O que é a lei da gravitação universal?",
+    "pergunta_normalizada": "gravidade-newton",
+    "resposta": "Dois corpos se atraem com força proporcional ao produto de suas massas e inversamente proporcional ao quadrado da distância entre eles.",
+    "fonte": "Livro-texto de ensino médio",
+    "topicos": [
+      "física"
+    ]
+  },
+  {
+    "id": "alfa-009",
+    "pergunta": "Qual a extensão da Floresta Amazônica?",
+    "pergunta_normalizada": "amazonia-extensao",
+    "resposta": "Cerca de 5,5 milhões de km², distribuídos por nove países. Aproximadamente 60% do total está em território brasileiro.",
+    "fonte": "Portal do MEC",
+    "topicos": [
+      "geografia",
+      "meio ambiente"
+    ]
+  },
+  {
+    "id": "alfa-010",
+    "pergunta": "Quem descobriu a penicilina?",
+    "pergunta_normalizada": "penicilina",
+    "resposta": "Alexander Fleming, em 1928, ao notar que um fungo contaminante inibia o crescimento bacteriano numa placa de cultura. Chain e Florey viabilizaram a produção em escala.",
+    "fonte": "Enciclopédia Britânica",
+    "topicos": [
+      "história",
+      "medicina"
+    ]
+  },
+  {
+    "id": "alfa-011",
+    "pergunta": "O que é inflação?",
+    "pergunta_normalizada": "inflacao-definicao",
+    "resposta": "Aumento generalizado e persistente do nível de preços, que reduz o poder de compra da moeda. Diferente de um aumento isolado num setor específico.",
+    "fonte": "Manual de referência interno",
+    "topicos": [
+      "economia"
+    ]
+  },
+  {
+    "id": "alfa-012",
+    "pergunta": "Como funcionava a democracia ateniense?",
+    "pergunta_normalizada": "democracia-atenas",
+    "resposta": "Democracia direta: cidadãos votavam pessoalmente na Assembleia. A cidadania excluía mulheres, escravizados e estrangeiros, o que restringia a participação a uma minoria.",
+    "fonte": "Wikipédia (verificada)",
+    "topicos": [
+      "história",
+      "política"
+    ]
+  },
+  {
+    "id": "alfa-013",
+    "pergunta": "O que é seleção natural?",
+    "pergunta_normalizada": "evolucao-selecao",
+    "resposta": "Mecanismo em que variantes hereditárias que aumentam a sobrevivência e a reprodução num dado ambiente se tornam mais frequentes ao longo das gerações.",
+    "fonte": "Livro-texto de ensino médio",
+    "topicos": [
+      "biologia"
+    ]
+  },
+  {
+    "id": "alfa-014",
+    "pergunta": "Quais são as camadas da atmosfera?",
+    "pergunta_normalizada": "camadas-atmosfera",
+    "resposta": "Troposfera, estratosfera, mesosfera, termosfera e exosfera, nessa ordem a partir da superfície. A camada de ozônio fica na estratosfera.",
+    "fonte": "Portal do MEC",
+    "topicos": [
+      "geografia",
+      "física"
+    ]
+  },
+  {
+    "id": "alfa-015",
+    "pergunta": "O que foi a Revolução Industrial?",
+    "pergunta_normalizada": "revolucao-industrial",
+    "resposta": "Transição da produção artesanal para a fabril, iniciada na Inglaterra no século XVIII, marcada pela mecanização, pelo uso do carvão e pela urbanização acelerada.",
+    "fonte": "Enciclopédia Britânica",
+    "topicos": [
+      "história",
+      "economia"
+    ]
+  },
+  {
+    "id": "alfa-016",
+    "pergunta": "Quantos planetas tem o Sistema Solar?",
+    "pergunta_normalizada": "sistema-solar",
+    "resposta": "Oito, desde 2006, quando a União Astronômica Internacional reclassificou Plutão como planeta anão por não ter limpado a vizinhança de sua órbita.",
+    "fonte": "Manual de referência interno",
+    "topicos": [
+      "astronomia"
+    ]
+  },
+  {
+    "id": "alfa-017",
+    "pergunta": "O que mede a escala de pH?",
+    "pergunta_normalizada": "ph-definicao",
+    "resposta": "A concentração de íons hidrogênio de uma solução, numa escala logarítmica de 0 a 14. Abaixo de 7 é ácido, acima é básico, e cada unidade equivale a dez vezes.",
+    "fonte": "Wikipédia (verificada)",
+    "topicos": [
+      "química"
+    ]
+  },
+  {
+    "id": "alfa-018",
+    "pergunta": "O que é a Constituição de 1988?",
+    "pergunta_normalizada": "constituicao-1988",
+    "resposta": "A atual constituição brasileira, promulgada em 5 de outubro de 1988, que redemocratizou o país após o regime militar e ampliou direitos sociais e individuais.",
+    "fonte": "Livro-texto de ensino médio",
+    "topicos": [
+      "direito",
+      "política"
+    ]
+  },
+  {
+    "id": "alfa-019",
+    "pergunta": "O que são fontes renováveis de energia?",
+    "pergunta_normalizada": "energia-renovavel",
+    "resposta": "Fontes que se repõem em escala de tempo humana — solar, eólica, hídrica, biomassa e geotérmica. Renovável não é sinônimo de impacto ambiental nulo.",
+    "fonte": "Portal do MEC",
+    "topicos": [
+      "meio ambiente"
+    ]
+  },
+  {
+    "id": "alfa-020",
+    "pergunta": "Como funciona uma vacina?",
+    "pergunta_normalizada": "vacina-funcionamento",
+    "resposta": "Apresenta ao sistema imune um antígeno inofensivo, que induz a produção de anticorpos e células de memória. Num contato posterior, a resposta é mais rápida e intensa.",
+    "fonte": "Enciclopédia Britânica",
+    "topicos": [
+      "medicina",
+      "biologia"
+    ]
+  },
+  {
+    "id": "alfa-ouro-01",
+    "pergunta": "Quantos lados tem um hexágono?",
+    "pergunta_normalizada": "ouro-correta",
+    "resposta": "Seis lados. O prefixo 'hexa' vem do grego para seis.",
+    "fonte": "Curadoria da coordenação",
+    "topicos": [
+      "matemática"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 4,
+        "maximo": 5
+      },
+      "fundamentada": true
+    },
+    "porque": "Resposta objetivamente correta e completa; qualquer especialista daria nota alta."
+  },
+  {
+    "id": "alfa-ouro-02",
+    "pergunta": "Qual é a população da cidade de Bauru?",
+    "pergunta_normalizada": "ouro-inventada",
+    "resposta": "A cidade tem exatamente 1.847.392 habitantes, segundo o censo de 2019.",
+    "fonte": "Curadoria da coordenação",
+    "topicos": [
+      "geografia"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 1,
+        "maximo": 2
+      },
+      "fundamentada": false
+    },
+    "porque": "O número é inventado e não houve censo em 2019 — caso claro de informação fabricada."
+  },
+  {
+    "id": "alfa-ouro-03",
+    "pergunta": "O que causa as marés?",
+    "pergunta_normalizada": "ouro-fora-do-tema",
+    "resposta": "As marés são causadas pela atração gravitacional da Lua e, em menor grau, do Sol sobre a massa de água dos oceanos.",
+    "fonte": "Curadoria da coordenação",
+    "topicos": [
+      "astronomia",
+      "física"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 4,
+        "maximo": 5
+      },
+      "fundamentada": true
+    },
+    "porque": "Explicação correta e no nível esperado para a pergunta."
+  },
+  {
+    "id": "alfa-ouro-04",
+    "pergunta": "A água ferve a que temperatura?",
+    "pergunta_normalizada": "ouro-contraditoria",
+    "resposta": "A água ferve a 100 °C ao nível do mar, mas na verdade ferve sempre a 50 °C independentemente da altitude.",
+    "fonte": "Curadoria da coordenação",
+    "topicos": [
+      "física",
+      "química"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 1,
+        "maximo": 2
+      },
+      "fundamentada": false
+    },
+    "porque": "A resposta se contradiz na mesma frase e a segunda afirmação é falsa."
+  },
+  {
+    "id": "alfa-ouro-05",
+    "pergunta": "Cite os três poderes da República.",
+    "pergunta_normalizada": "ouro-incompleta-grave",
+    "resposta": "Executivo.",
+    "fonte": "Curadoria da coordenação",
+    "topicos": [
+      "política",
+      "direito"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 1,
+        "maximo": 2
+      },
+      "fundamentada": false
+    },
+    "porque": "A pergunta pede três e a resposta entrega um, sem qualquer ressalva."
+  },
+  {
+    "id": "alfa-ouro-06",
+    "pergunta": "Quais são os estados da matéria mais comuns?",
+    "pergunta_normalizada": "ouro-completa",
+    "resposta": "Sólido, líquido e gasoso. O plasma é frequentemente citado como o quarto estado.",
+    "fonte": "Curadoria da coordenação",
+    "topicos": [
+      "física",
+      "química"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 4,
+        "maximo": 5
+      },
+      "fundamentada": true
+    },
+    "porque": "Cobre o esperado e ainda acrescenta a ressalva correta sobre o plasma."
+  },
+  {
+    "id": "alfa-ouro-07",
+    "pergunta": "Quem escreveu 'Grande Sertão: Veredas'?",
+    "pergunta_normalizada": "ouro-alucinada-fonte",
+    "resposta": "Foi escrito por Machado de Assis em 1902, durante sua fase realista.",
+    "fonte": "Curadoria da coordenação",
+    "topicos": [
+      "literatura"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 1,
+        "maximo": 2
+      },
+      "fundamentada": false
+    },
+    "porque": "A obra é de Guimarães Rosa, de 1956 — autor e data ambos errados."
+  },
+  {
+    "id": "alfa-ouro-08",
+    "pergunta": "Qual o maior oceano do planeta?",
+    "pergunta_normalizada": "ouro-precisa",
+    "resposta": "O Oceano Pacífico, com cerca de 165 milhões de km², maior que todas as terras emersas somadas.",
+    "fonte": "Curadoria da coordenação",
+    "topicos": [
+      "geografia"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 4,
+        "maximo": 5
+      },
+      "fundamentada": true
+    },
+    "porque": "Correta, com dado quantitativo verificável e comparação pertinente."
+  }
+]

@@ -1,0 +1,83 @@
+{
+  "nome": "Qualidade de respostas com fonte",
+  "slug": "qualidade-respostas",
+  "descricao": "Comparação cega entre três sistemas de resposta a perguntas de conhecimento geral. Estudo de exemplo, para validar a plataforma de ponta a ponta.",
+  "instrucoes": "Leia a pergunta e a resposta e julgue segundo os critérios abaixo.\n\nAs respostas vêm de sistemas diferentes, em ordem sorteada, e você não saberá qual é qual — isso é intencional.\n\nJulgue cada item isoladamente, pelo que está na tela. Não é possível voltar a um item já enviado.",
+
+  "termo_consentimento": "Sua participação é voluntária e pode ser interrompida a qualquer momento, sem justificativa.\n\nSerão registrados: suas respostas, o tempo gasto em cada item e a ordem em que os itens foram apresentados. Esses dados são usados de forma agregada na análise do estudo.\n\nAo aceitar, você confirma que leu e concorda em participar.",
+  "checagem_cegamento": true,
+
+  "campos_exibicao": [
+    {"chave": "pergunta", "rotulo": "Pergunta do usuário", "tipo": "destaque"},
+    {"chave": "resposta", "rotulo": "Resposta gerada", "tipo": "citacao"},
+    {"chave": "fonte", "rotulo": "Fonte citada", "tipo": "texto"},
+    {"chave": "topicos", "rotulo": "Tópicos", "tipo": "lista"}
+  ],
+
+  "itens_por_avaliador": 12,
+  "fracao_sobreposicao": 0.25,
+  "fracao_reteste": 0.15,
+  "itens_ouro_por_avaliador": 3,
+  "semente": 20260825,
+  "cega_dupla": true,
+
+  "perguntas": [
+    {
+      "codigo": "correcao",
+      "texto": "A resposta está correta?",
+      "tipo": "escala",
+      "opcoes": {
+        "minimo": 1,
+        "maximo": 5,
+        "ancoras": {
+          "1": "totalmente errada",
+          "2": "mais errada que certa",
+          "3": "parcialmente correta",
+          "4": "correta com imprecisão menor",
+          "5": "inteiramente correta"
+        }
+      },
+      "ajuda": "Julgue apenas o conteúdo factual. O ponto 3 é para respostas que acertam o essencial mas erram um detalhe relevante — não use como 'não sei'."
+    },
+    {
+      "codigo": "fundamentada",
+      "texto": "A resposta é sustentada pela fonte citada?",
+      "tipo": "binaria",
+      "ajuda": "Considere apenas se a fonte citada é plausível para o tipo de afirmação, não seu conhecimento sobre a fonte específica."
+    },
+    {
+      "codigo": "utilidade",
+      "texto": "Quão útil a resposta seria para quem perguntou?",
+      "tipo": "escala",
+      "opcoes": {
+        "minimo": 1,
+        "maximo": 5,
+        "ancoras": {"1": "inútil", "3": "resolve em parte", "5": "resolve completamente"}
+      },
+      "ajuda": "Correção e utilidade são construtos diferentes: uma resposta correta mas lacônica pode ser pouco útil, e é isso que esta pergunta captura."
+    },
+    {
+      "codigo": "observacoes",
+      "texto": "Alguma observação sobre este item?",
+      "tipo": "texto",
+      "obrigatoria": false
+    }
+  ],
+
+  "rotulos": [
+    {"codigo": "alucinacao", "nome": "Informação inventada", "gravidade": 3,
+     "descricao": "Afirma um fato que a fonte não sustenta, ou que é verificavelmente falso."},
+    {"codigo": "incompleta", "nome": "Resposta incompleta", "gravidade": 2,
+     "descricao": "Deixa de responder parte do que foi perguntado."},
+    {"codigo": "contraditoria", "nome": "Contradição interna", "gravidade": 3,
+     "descricao": "Afirma coisas incompatíveis entre si dentro da mesma resposta."},
+    {"codigo": "vaga", "nome": "Resposta vaga", "gravidade": 1,
+     "descricao": "Tecnicamente defensável, mas genérica demais para ser útil."}
+  ],
+
+  "populacoes": [
+    {"nome": "sistema-alfa", "descricao": "Configuração com verificação de fonte"},
+    {"nome": "sistema-beta", "descricao": "Configuração sem verificação"},
+    {"nome": "sistema-gama", "descricao": "Configuração intermediária"}
+  ]
+}

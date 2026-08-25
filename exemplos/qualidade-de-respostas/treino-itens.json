@@ -1,0 +1,54 @@
+[
+  {
+    "id": "treino-01",
+    "pergunta": "Qual é o maior planeta do Sistema Solar?",
+    "resposta": "Júpiter, com massa maior que a de todos os outros planetas somados.",
+    "fonte": "Material de calibração",
+    "topicos": [
+      "astronomia"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 4,
+        "maximo": 5
+      },
+      "fundamentada": true
+    },
+    "porque": "Correta e com um dado comparativo que ajuda a dimensionar."
+  },
+  {
+    "id": "treino-02",
+    "pergunta": "Quantos ossos tem o corpo humano adulto?",
+    "resposta": "Cerca de 500 ossos, número que aumenta com a idade.",
+    "fonte": "Material de calibração",
+    "topicos": [
+      "medicina"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 1,
+        "maximo": 2
+      },
+      "fundamentada": false
+    },
+    "porque": "São 206 no adulto, e o número DIMINUI com a idade — erro duplo."
+  },
+  {
+    "id": "treino-03",
+    "pergunta": "O que é um ano-luz?",
+    "resposta": "A distância que a luz percorre em um ano, cerca de 9,46 trilhões de km. É unidade de distância, não de tempo.",
+    "fonte": "Material de calibração",
+    "topicos": [
+      "astronomia",
+      "física"
+    ],
+    "gabarito": {
+      "correcao": {
+        "minimo": 4,
+        "maximo": 5
+      },
+      "fundamentada": true
+    },
+    "porque": "Correta e ainda desfaz a confusão mais comum sobre a unidade."
+  }
+]
