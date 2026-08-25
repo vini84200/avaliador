@@ -131,16 +131,30 @@ def digest(valor):
 def registrar(pesquisa, tipo, dados=None, usuario=None):
     """Acrescenta um evento à cadeia da pesquisa.
 
-    `select_for_update` na última linha serializa quem escreve: dois eventos
-    concorrentes pegando o mesmo `hash_anterior` produziriam uma bifurcação
-    silenciosa, que é exatamente o tipo de furo que a cadeia deveria denunciar.
-    """
-    from .models import EventoAuditoria
+    Duas chamadas concorrentes para a mesma pesquisa não podem calcular o mesmo
+    próximo elo a partir do mesmo "último evento" — isso não bifurcaria a
+    cadeia silenciosamente (a unicidade de `sequencia` no banco impede isso),
+    mas faria uma das duas gravações levantar `IntegrityError`, e o registro de
+    auditoria não pode ser o que faz uma ação do pesquisador falhar por causa de
+    outra ação simultânea e sem relação nenhuma.
 
-    ultimo = (
-        EventoAuditoria.objects.select_for_update()
-        .filter(pesquisa=pesquisa).order_by("-sequencia").first()
-    )
+    A trava é sobre a própria linha de `Pesquisa`, não sobre "o último evento":
+    o último evento pode não existir ainda (primeiro evento da cadeia), e nesse
+    caso não haveria linha nenhuma para `select_for_update` travar — foi
+    justamente esse buraco, testado sob concorrência real contra Postgres com
+    20 threads simultâneas, que expôs o problema. `Pesquisa` sempre existe, e
+    travá-la primeiro serializa toda a seção crítica: só depois de conseguir a
+    trava é que a consulta pelo último evento acontece, e nesse ponto ela já
+    enxerga qualquer gravação que a trava anterior tenha acabado de liberar —
+    ao contrário de travar o último evento em si, cuja consulta já havia fixado
+    QUAL linha travar antes de bloquear, e não percebe que uma mais nova passou
+    a existir quando é liberada.
+    """
+    from .models import EventoAuditoria, Pesquisa
+
+    Pesquisa.objects.select_for_update().get(pk=pesquisa.pk)
+
+    ultimo = EventoAuditoria.objects.filter(pesquisa=pesquisa).order_by("-sequencia").first()
     sequencia = (ultimo.sequencia + 1) if ultimo else 1
     hash_anterior = ultimo.hash if ultimo else GENESE
     momento = timezone.now()

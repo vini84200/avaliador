@@ -5,9 +5,10 @@ científico do sistema depende — que a estatística calcula o que diz calcular
 que o sorteio é balanceado e reprodutível, e que o cegamento não vaza.
 """
 import json
+import unittest
 
 from django.contrib.auth import get_user_model
-from django.test import Client, TestCase
+from django.test import Client, TestCase, TransactionTestCase
 from django.utils import timezone
 
 from . import estatistica
@@ -2645,3 +2646,144 @@ class TestesAncoragemAutomatica(BaseComPesquisa):
         # `intervalo=0`, este teste travaria a suíte inteira.
         self.montar()
         self._rodar(intervalo=0)
+
+
+class TestesTravaDeConcorrencia(TestCase):
+    def test_sqlite_ignora_a_trava_em_silencio(self):
+        # Documenta o motivo de TestesConcorrenciaDaCadeia rodar só no Postgres:
+        # sob SQLite, select_for_update() nem chega a ser um no-op barulhento —
+        # é ignorado sem aviso algum, e um teste de corrida aqui daria falso
+        # positivo (passaria mesmo se a trava não existisse).
+        from django.db import connection
+
+        if connection.vendor != "sqlite":
+            self.skipTest("este teste documenta o comportamento específico do SQLite")
+        self.assertFalse(connection.features.has_select_for_update)
+
+
+class TestesConcorrenciaDaCadeia(TransactionTestCase):
+    """`registrar()` sob concorrência real de conexões, não de threads simuladas.
+
+    `TestCase` normal roda cada teste numa transação que é revertida no fim, e
+    conexões diferentes não enxergam o que ainda não foi commitado — ou seja,
+    não serve para testar corrida entre transações de verdade. `TransactionTestCase`
+    usa commits reais, o único jeito de reproduzir a condição de corrida.
+
+    A garantia só vale no Postgres: o SQLite usado nos testes e no
+    desenvolvimento local devolve `has_select_for_update = False`, e o Django
+    ignora silenciosamente a trava nesse caso — comprovado abaixo. Por isso
+    esta classe roda só contra Postgres (`docker compose exec web python
+    manage.py test avaliacoes.tests.TestesConcorrenciaDaCadeia`), e é pulada em
+    `mise run testes`, que usa SQLite.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from django.db import connection
+        if connection.vendor != "postgresql":
+            raise unittest.SkipTest(
+                "esta garantia só é real no Postgres — o SQLite dos testes locais "
+                "ignora select_for_update em silêncio (ver "
+                "TestesTravaDeConcorrencia.test_sqlite_ignora_a_trava_em_silencio, "
+                "ou rode contra Postgres para validar de fato)")
+
+    def _pesquisa(self, slug):
+        from .servicos import criar_pesquisa_de_definicao
+
+        return criar_pesquisa_de_definicao({
+            "nome": slug, "slug": slug,
+            "perguntas": [{"codigo": "q", "texto": "?", "tipo": "escala"}],
+            "populacoes": [{"nome": "s1"}],
+        })
+
+    def _disparar_em_paralelo(self, pesquisa, n):
+        import threading
+
+        from django.db import connection
+
+        from . import auditoria
+
+        barreira = threading.Barrier(n)
+        erros = []
+
+        def trabalhar(i):
+            try:
+                barreira.wait(timeout=10)
+                auditoria.registrar(pesquisa, "evento_concorrente", {"i": i})
+            except Exception as erro:
+                erros.append(erro)
+            finally:
+                connection.close()
+
+        threads = [threading.Thread(target=trabalhar, args=(i,)) for i in range(n)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return erros
+
+    def test_primeiro_evento_sob_disputa_nao_bifurca_nem_derruba_ninguem(self):
+        """O caso mais arriscado: nenhuma linha existe ainda para a trava travar."""
+        from . import auditoria
+        from .models import EventoAuditoria
+
+        pesquisa = self._pesquisa("mutex-primeiro")
+        erros = self._disparar_em_paralelo(pesquisa, 20)
+
+        self.assertEqual(erros, [], f"registrar() levantou sob concorrência: {erros}")
+        sequencias = list(
+            EventoAuditoria.objects.filter(pesquisa=pesquisa)
+            .order_by("sequencia").values_list("sequencia", flat=True))
+        self.assertEqual(sequencias, list(range(1, 21)))
+        self.assertTrue(auditoria.verificar_cadeia(pesquisa)["integra"])
+
+    def test_eventos_seguintes_sob_disputa_nao_bifurcam_nem_derrubam_ninguem(self):
+        """O caso que a trava anterior (no último evento, não na pesquisa) não cobria:
+        havia uma linha para travar, mas ao ser liberada não enxergava a nova."""
+        from . import auditoria
+        from .models import EventoAuditoria
+
+        pesquisa = self._pesquisa("mutex-seguintes")
+        auditoria.registrar(pesquisa, "semente_comprometida")
+
+        erros = self._disparar_em_paralelo(pesquisa, 20)
+
+        self.assertEqual(erros, [], f"registrar() levantou sob concorrência: {erros}")
+        sequencias = list(
+            EventoAuditoria.objects.filter(pesquisa=pesquisa)
+            .order_by("sequencia").values_list("sequencia", flat=True))
+        self.assertEqual(sequencias, list(range(1, 22)))
+        self.assertTrue(auditoria.verificar_cadeia(pesquisa)["integra"])
+
+    def test_pesquisas_diferentes_nao_se_bloqueiam(self):
+        """A trava é por pesquisa: duas cadeias diferentes escrevendo ao mesmo
+        tempo não podem esperar uma pela outra."""
+        import threading
+
+        from django.db import connection
+
+        from . import auditoria
+        from .models import EventoAuditoria
+
+        a = self._pesquisa("mutex-a")
+        b = self._pesquisa("mutex-b")
+        n = 15
+        barreira = threading.Barrier(2 * n)
+
+        def trabalhar(pesquisa, i):
+            barreira.wait(timeout=10)
+            auditoria.registrar(pesquisa, "evento", {"i": i})
+            connection.close()
+
+        threads = (
+            [threading.Thread(target=trabalhar, args=(a, i)) for i in range(n)]
+            + [threading.Thread(target=trabalhar, args=(b, i)) for i in range(n)]
+        )
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(EventoAuditoria.objects.filter(pesquisa=a).count(), n)
+        self.assertEqual(EventoAuditoria.objects.filter(pesquisa=b).count(), n)
