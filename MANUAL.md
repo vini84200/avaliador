@@ -37,6 +37,10 @@ Três tipos de atribuição convivem na mesma fila, indistinguíveis para o aval
 
 Requer Docker. A imagem usa **mise + uv**.
 
+A análise depende de `scipy`, `statsmodels` e `krippendorff`, instalados
+automaticamente. Não são opcionais: toda a estatística vem delas, e nenhuma
+rotina é implementada na plataforma.
+
 ```bash
 cd avaliador
 mise run subir            # docker compose up --build -d
@@ -371,6 +375,45 @@ Depois, mude o estado para **coleta** no admin.
 
 ---
 
+## 8.1 Registro e travamento do protocolo
+
+Ao abrir a coleta, a plataforma grava o **roteiro e os parâmetros** vigentes como
+versão 1 do protocolo e trava a edição desses campos. É o que impede a falha mais
+silenciosa deste tipo de estudo: alterar uma pergunta no meio da coleta faz com que
+quem respondeu antes e quem respondeu depois tenham medido coisas diferentes, sem
+que nada no resultado final denuncie isso.
+
+Ficam travados: perguntas, rótulos, campos de exibição, itens por avaliador, frações
+de sobreposição e reteste, itens-ouro por fila, semente, cegamento e modo treino.
+
+**Para alterar o protocolo durante a coleta**, no painel da pesquisa:
+
+1. **Destravar protocolo** — exige justificativa escrita, sem a qual a ação é recusada;
+2. fazer as alterações pelo formulário normal da pesquisa;
+3. **Travar protocolo** — grava a versão nova, com a justificativa e a data.
+
+As versões anteriores **não são apagadas**. O relatório final deve apresentar a análise
+segundo o protocolo original **e** segundo o alterado — é exatamente para viabilizar
+isso que o histórico existe. O painel mostra as versões registradas e, quando há
+edições ainda não travadas, o diff do que mudou.
+
+Travar de volta sem nenhuma alteração não cria versão nova.
+
+---
+
+## 8.2 Termo de consentimento
+
+Preencha **Termo de consentimento** na pesquisa (ou na etapa 4 do assistente) para
+exigir aceite antes do primeiro item. O avaliador lê o termo junto das instruções,
+marca o aceite, e a data fica gravada em `Participacao.consentimento_em`. Enquanto
+não aceitar, a fila não abre.
+
+Vazio desliga a exigência. Para qualquer estudo que vá a comitê de ética, porém, o
+registro do aceite costuma ser condição — e aceite não registrado equivale a aceite
+inexistente.
+
+---
+
 ## 9. Acompanhamento
 
 Durante a coleta, olhe **apenas**: progresso, acerto em itens-ouro e tempo por
@@ -423,6 +466,30 @@ seleciona quem concorda com o desfecho esperado.
 
 A análise sem exclusão alguma passa a ser exibida automaticamente ao lado.
 
+### Exclusão de itens
+
+O mesmo vale para itens individuais: marque **excluído** e o motivo na listagem de
+itens do admin. Serve para registro mal importado, conteúdo corrompido, ou item-ouro
+que se revelou ambíguo depois da coleta. O item permanece no banco — apagá-lo
+destruiria o rastro de por que saiu — e a análise sem exclusão alguma passa a rodar
+em paralelo, exatamente como acontece com avaliadores excluídos.
+
+O critério para excluir item obedece à mesma regra: declarado antes, não escolhido
+depois de ver o resultado.
+
+### Checagem de cegamento
+
+Com **checagem de cegamento** ligada na pesquisa, o avaliador responde ao fim da fila
+se percebeu agrupamentos entre os itens, qual pista o levou a isso e quanta confiança
+tem nessa percepção. O resultado aparece na análise como taxa de percepção declarada,
+com os relatos em texto.
+
+A pergunta só aparece no fim — feita antes, ensinaria o avaliador a procurar
+agrupamentos que ele não procuraria sozinho, criando a percepção que pretendia medir.
+
+É percepção autodeclarada, não um índice formal de cegamento: mede se alguém achou
+que notou padrões, não se acertaria a origem. Reporte-a junto dos resultados.
+
 ### Desbloqueio
 
 O botão exige **as conclusões da leitura cega por escrito**, em termos de A, B,
@@ -439,7 +506,12 @@ posição na fila, tipo de atribuição, pergunta, valor e rótulos.
 É a porta para a **análise confirmatória**, que deve ser feita fora daqui: os
 testes da plataforma tratam observações como independentes, e elas não são (cada
 avaliador julga dezenas de itens). O modelo apropriado é ordinal misto, com
-interceptos aleatórios para avaliador e item — em R, `ordinal::clmm`:
+interceptos aleatórios para avaliador e item — em R, `ordinal::clmm`.
+
+O botão **Script de análise (R)**, ao lado de *Exportar CSV*, baixa esse script já
+parametrizado com as perguntas do estudo e com o filtro correto de retestes,
+itens-ouro e exclusões. Escrever esse filtro à mão é onde se erra — e o erro não
+aparece na saída do modelo. O script gerado equivale a:
 
 ```r
 library(ordinal)
@@ -468,6 +540,11 @@ Com ~100 julgamentos por população e α = 0,05 bilateral:
 
 Adequado para detectar efeitos pequenos ou maiores. **Um resultado não
 significante não é evidência de equivalência** — reporte o IC do δ.
+
+A plataforma calcula esses números para o seu desenho: a etapa 4 do assistente mostra
+a tabela de poder a partir dos itens por avaliador e do número de avaliadores
+previstos, e o painel da pesquisa a recalcula com os números reais depois que os
+avaliadores estão incluídos.
 
 ### Número de populações
 
@@ -592,13 +669,14 @@ genérico `importar_itens`. **Nada no núcleo precisa mudar.**
 |---|---|
 | `models.py` | Estrutura de dados e controles de viés |
 | `amostragem.py` | Sorteio das filas |
-| `estatistica.py` | Testes, tamanhos de efeito, concordância |
+| `estatistica.py` | Adaptação para scipy/statsmodels/krippendorff — testes, efeito, concordância |
 | `analise.py` | Montagem do relatório analítico |
 | `views.py` | Telas do avaliador e da análise |
 | `admin.py` | Área de gestão do pesquisador |
 | `servicos.py` | Regras de criação e importação, compartilhadas por CLI e interface |
 | `forms.py` | Formulários da gestão |
-| `exportacao.py` | CSV em formato longo |
+| `exportacao.py` | CSV em formato longo e script de análise confirmatória |
+| `graficos.py` | Barras divergentes em SVG, para a análise |
 | `tests.py` | Garantias do desenho, verificadas |
 
 Para adaptar a outro domínio, escreva um comando de importação que gere o JSON
