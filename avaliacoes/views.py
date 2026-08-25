@@ -346,3 +346,40 @@ def exportar_script(request, slug):
     resposta = HttpResponse(gerar_script_analise(pesquisa), content_type="text/plain")
     resposta["Content-Disposition"] = f'attachment; filename="analise_{pesquisa.slug}.R"'
     return resposta
+
+
+@user_passes_test(lambda u: u.is_staff)
+def auditoria_ver(request, slug):
+    """Registro de auditoria do estudo: cadeia, regras e eventos."""
+    pesquisa = get_object_or_404(Pesquisa, slug=slug)
+    vereditos = auditoria.avaliar_regras(pesquisa)
+    return render(request, "avaliacoes/auditoria.html", {
+        "pesquisa": pesquisa,
+        "cadeia": auditoria.verificar_cadeia(pesquisa),
+        "regras": vereditos,
+        "resumo": auditoria.resumo_das_regras(vereditos),
+        "eventos": pesquisa.eventos.order_by("sequencia"),
+    })
+
+
+@user_passes_test(lambda u: u.is_staff)
+def auditoria_json(request, slug):
+    """Registro completo em JSON, para verificação independente."""
+    import json
+
+    pesquisa = get_object_or_404(Pesquisa, slug=slug)
+    conteudo = json.dumps(auditoria.exportar_json(pesquisa), indent=2,
+                          ensure_ascii=False, default=str)
+    resposta = HttpResponse(conteudo, content_type="application/json; charset=utf-8")
+    resposta["Content-Disposition"] = f'attachment; filename="auditoria_{pesquisa.slug}.json"'
+    return resposta
+
+
+@user_passes_test(lambda u: u.is_staff)
+def auditoria_llm(request, slug):
+    """Registro em texto, ordenado para inspeção automatizada."""
+    pesquisa = get_object_or_404(Pesquisa, slug=slug)
+    resposta = HttpResponse(auditoria.relatorio_para_llm(pesquisa),
+                            content_type="text/plain; charset=utf-8")
+    resposta["Content-Disposition"] = f'attachment; filename="auditoria_{pesquisa.slug}.txt"'
+    return resposta

@@ -1866,3 +1866,166 @@ class TestesCicloAuditado(BaseComPesquisa):
         Atribuicao.objects.filter(participacao=self.participacoes[0]).order_by("ordem").first().delete()
         self.assertNotEqual(antes, digest_do_plano(self.pesquisa),
                             "mexer nas filas precisa mudar o digest")
+
+
+class TestesRegrasDeAuditoria(BaseComPesquisa):
+    """As regras precisam pegar o que se propõem a pegar."""
+
+    def _staff(self, nome="aud"):
+        usuario = get_user_model().objects.create_user(nome, password="x", is_staff=True)
+        cliente = Client()
+        cliente.login(username=nome, password="x")
+        return usuario, cliente
+
+    def _por_codigo(self, pesquisa=None):
+        from . import auditoria
+        return {v["codigo"]: v for v in auditoria.avaliar_regras(pesquisa or self.pesquisa)}
+
+    def test_estudo_limpo_passa_em_tudo(self):
+        from .servicos import abrir_coleta, encerrar_coleta, sortear_filas
+
+        self.montar()
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save()
+        usuario, _ = self._staff()
+        sortear_filas(self.pesquisa, usuario)
+        abrir_coleta(self.pesquisa, usuario)
+        encerrar_coleta(self.pesquisa, usuario)
+
+        for codigo, veredito in self._por_codigo().items():
+            if veredito["aplicavel"]:
+                self.assertTrue(veredito["ok"], f"{codigo} falhou: {veredito['detalhe']}")
+
+    def test_r1_detecta_cadeia_quebrada(self):
+        from . import auditoria
+        from .models import EventoAuditoria
+
+        self.montar()
+        auditoria.registrar(self.pesquisa, "um")
+        auditoria.registrar(self.pesquisa, "dois")
+        evento = EventoAuditoria.objects.get(pesquisa=self.pesquisa, sequencia=1)
+        evento.dados = {"mexido": True}
+        evento.save(update_fields=["dados"])
+
+        self.assertFalse(self._por_codigo()["R1"]["ok"])
+
+    def test_r3_detecta_filas_alteradas_depois_do_sorteio(self):
+        from .servicos import sortear_filas
+
+        self.montar()
+        sortear_filas(self.pesquisa)
+        self.assertTrue(self._por_codigo()["R3"]["ok"])
+
+        Atribuicao.objects.filter(participacao=self.participacoes[0]).first().delete()
+        self.assertFalse(self._por_codigo()["R3"]["ok"],
+                         "mexer nas filas depois do sorteio passou despercebido")
+
+    def test_r5_detecta_exclusao_depois_do_desbloqueio(self):
+        from . import auditoria
+
+        self.montar()
+        self.pesquisa.conclusoes_cegas = "A parece melhor."
+        self.pesquisa.desbloquear()
+        auditoria.registrar(self.pesquisa, "exclusao_alterada", {
+            "alvo": "participacao", "excluido": True, "desbloqueada": True})
+
+        veredito = self._por_codigo()["R5"]
+        self.assertFalse(veredito["ok"])
+        self.assertIn("depois do desbloqueio", veredito["detalhe"])
+
+    def test_r7_detecta_gabarito_mexido_com_coleta_aberta(self):
+        from . import auditoria
+
+        self.montar()
+        auditoria.registrar(self.pesquisa, "gabarito_alterado",
+                            {"item": 1, "acao": "definido", "com_coleta_aberta": True})
+        self.assertFalse(self._por_codigo()["R7"]["ok"])
+
+    def test_r10_detecta_reabertura(self):
+        from .servicos import encerrar_coleta, reabrir_coleta
+
+        self.montar()
+        encerrar_coleta(self.pesquisa)
+        reabrir_coleta(self.pesquisa)
+        self.assertFalse(self._por_codigo()["R10"]["ok"])
+
+    def test_r12_detecta_exportacao_na_fase_cega(self):
+        self.montar()
+        _usuario, cliente = self._staff("aud_exp")
+        cliente.get(f"/p/{self.pesquisa.slug}/analise/exportar/")
+        self.assertFalse(self._por_codigo()["R12"]["ok"])
+
+    def test_r2_nao_reivindica_garantia_retroativa(self):
+        # Estudo sorteado antes da auditoria existir não tem compromisso; a
+        # regra precisa dizer isso em vez de fingir que passou.
+        self.montar()
+        veredito = self._por_codigo()["R2"]
+        self.assertFalse(veredito["aplicavel"])
+        self.assertIn("retroativa", veredito["detalhe"])
+
+
+class TestesRelatorioDeAuditoria(BaseComPesquisa):
+    def test_relatorio_traz_as_regras_antes_do_log(self):
+        """A ordem é o ponto: critério antes dos dados.
+
+        Quem lê o log primeiro e as regras depois já formou juízo sobre o
+        estudo antes de saber o que deveria estar procurando.
+        """
+        from . import auditoria
+        from .servicos import sortear_filas
+
+        self.montar()
+        sortear_filas(self.pesquisa)
+        texto = auditoria.relatorio_para_llm(self.pesquisa)
+
+        posicao_regras = texto.index("## 2. REGRAS")
+        posicao_resultado = texto.index("## 3. RESULTADO AUTOMÁTICO")
+        posicao_log = texto.index("## 4. LOG DE EVENTOS")
+        self.assertLess(posicao_regras, posicao_resultado)
+        self.assertLess(posicao_resultado, posicao_log)
+
+        # Cada regra aparece com enunciado e motivo.
+        for codigo, _g, _e, _p in auditoria.REGRAS:
+            self.assertIn(codigo, texto)
+        self.assertIn("Por que importa:", texto)
+        # E o limite da garantia é declarado, não escondido.
+        self.assertIn("LIMITE DESTE REGISTRO", texto)
+        self.assertIn("ancoragem externa", texto)
+        # Instruções de verificação independente.
+        self.assertIn("COMO VERIFICAR SEM A PLATAFORMA", texto)
+        self.assertIn("sha256", texto)
+
+    def test_json_nao_vaza_semente_selada(self):
+        from . import auditoria
+        from .servicos import sortear_filas
+
+        self.montar()
+        sortear_filas(self.pesquisa)
+        dados = auditoria.exportar_json(self.pesquisa)
+
+        self.assertIsNotNone(dados["semente"]["compromisso"])
+        self.assertIsNone(dados["semente"]["semente"],
+                          "o export vazou a semente antes da revelação")
+        self.assertIsNone(dados["semente"]["sal"])
+
+    def test_telas_de_auditoria_respondem(self):
+        from .servicos import sortear_filas
+
+        self.montar()
+        sortear_filas(self.pesquisa)
+        usuario = get_user_model().objects.create_user("aud_tela", password="x", is_staff=True)
+        cliente = Client()
+        cliente.login(username="aud_tela", password="x")
+
+        corpo = cliente.get(f"/p/{self.pesquisa.slug}/auditoria/").content.decode()
+        self.assertIn("Cadeia íntegra", corpo)
+        self.assertIn("semente_comprometida", corpo)
+        self.assertEqual(cliente.get(f"/p/{self.pesquisa.slug}/auditoria/json/").status_code, 200)
+        self.assertEqual(cliente.get(f"/p/{self.pesquisa.slug}/auditoria/llm/").status_code, 200)
+
+    def test_auditoria_e_restrita_a_staff(self):
+        self.montar(n_avaliadores=1)
+        cliente = Client()
+        cliente.login(username="aval0", password="senha-de-teste-123")
+        resposta = cliente.get(f"/p/{self.pesquisa.slug}/auditoria/")
+        self.assertNotEqual(resposta.status_code, 200)

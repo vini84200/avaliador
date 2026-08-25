@@ -10,4 +10,7 @@ urlpatterns = [
     path("p/<slug:slug>/analise/desbloquear/", views.desbloquear, name="desbloquear"),
     path("p/<slug:slug>/analise/exportar/", views.exportar, name="exportar"),
     path("p/<slug:slug>/analise/script/", views.exportar_script, name="exportar_script"),
+    path("p/<slug:slug>/auditoria/", views.auditoria_ver, name="auditoria"),
+    path("p/<slug:slug>/auditoria/json/", views.auditoria_json, name="auditoria_json"),
+    path("p/<slug:slug>/auditoria/llm/", views.auditoria_llm, name="auditoria_llm"),
 ]

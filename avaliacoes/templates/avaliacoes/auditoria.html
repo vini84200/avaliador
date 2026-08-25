@@ -1,0 +1,93 @@
+{% extends "avaliacoes/base.html" %}
+{% block titulo %}Auditoria{% endblock %}
+{% block conteudo %}
+<h1>Auditoria — {{ pesquisa.nome }}</h1>
+<p class="sub">Registro encadeado das decisões do estudo. Cada evento carrega o hash do
+anterior, então alterar um registro antigo invalida todos os posteriores.</p>
+
+<p>
+  <a class="botao secundario" href="{% url 'analise' pesquisa.slug %}">Voltar à análise</a>
+  <a class="botao secundario" href="{% url 'auditoria_json' pesquisa.slug %}">Exportar JSON</a>
+  <a class="botao secundario" href="{% url 'auditoria_llm' pesquisa.slug %}">Registro para inspeção</a>
+</p>
+
+<h2>Integridade</h2>
+<div class="carta">
+  {% if cadeia.integra %}
+    <p class="certo" style="margin:0 0 .4rem"><strong>Cadeia íntegra</strong>
+      — {{ cadeia.eventos }} evento(s) conferido(s).</p>
+    {% if cadeia.ponta %}
+      <p style="margin:0 0 .4rem;font-size:.9rem">Hash da ponta:
+        <code style="word-break:break-all">{{ cadeia.ponta }}</code></p>
+      <p class="sub" style="margin:0">Registre este hash fora da plataforma — caderno do
+      experimento, pré-registro, e-mail. <strong>A cadeia liga os eventos entre si; só a
+      âncora externa liga a cadeia ao mundo.</strong> Quem tem acesso de escrita ao banco
+      pode reescrever um evento e recalcular tudo, e nada aqui detectaria.</p>
+    {% endif %}
+  {% else %}
+    <p class="errado" style="margin:0 0 .4rem"><strong>Cadeia quebrada</strong>
+      no elo {{ cadeia.sequencia_do_problema }}.</p>
+    <p style="margin:0">{{ cadeia.problema }}</p>
+  {% endif %}
+</div>
+
+<h2>Semente do sorteio</h2>
+<div class="carta">
+  {% if not pesquisa.semente_compromisso %}
+    <p style="margin:0" class="sub">Sorteada antes da auditoria existir — não há compromisso
+    a conferir, e nenhuma garantia retroativa é reivindicada.</p>
+  {% elif pesquisa.semente_selada %}
+    <p style="margin:0 0 .4rem"><strong>Selada.</strong> Compromisso:
+      <code style="word-break:break-all">{{ pesquisa.semente_compromisso }}</code></p>
+    <p class="sub" style="margin:0">Será revelada no desbloqueio. O compromisso impede que a
+    semente seja trocada — não sortear, olhar o resultado e sortear de novo até agradar.</p>
+  {% else %}
+    <p style="margin:0 0 .4rem"><strong>Revelada</strong> em {{ pesquisa.semente_revelada_em }}.
+      Semente <code>{{ pesquisa.semente }}</code>, sal <code>{{ pesquisa.semente_sal }}</code>.</p>
+    <p class="sub" style="margin:0">Qualquer um pode recomputar o hash e conferir contra o
+    compromisso registrado na cadeia.</p>
+  {% endif %}
+</div>
+
+<h2>Verificações automáticas</h2>
+<div class="carta">
+  <p style="margin:0 0 .6rem" class="{% if resumo.tudo_certo %}certo{% else %}errado{% endif %}">
+    {{ resumo.aplicaveis }} regra(s) aplicável(is), {{ resumo.falhas }} falha(s)
+    {% if resumo.graves %}({{ resumo.graves }} grave(s)){% endif %}.
+  </p>
+  {% for regra in regras %}
+    <div style="margin-bottom:.7rem;font-size:.9rem">
+      <strong class="{% if not regra.aplicavel %}sub{% elif regra.ok %}certo{% else %}errado{% endif %}">
+        {{ regra.codigo }}
+        {% if not regra.aplicavel %}não se aplica{% elif regra.ok %}ok{% else %}FALHA{% endif %}
+      </strong>
+      — {{ regra.enunciado }}
+      <div class="sub">{{ regra.detalhe }}</div>
+      {% if regra.aplicavel and not regra.ok %}
+        <div class="sub"><em>Por que importa:</em> {{ regra.porque }}</div>
+      {% endif %}
+    </div>
+  {% endfor %}
+</div>
+
+<h2>Eventos</h2>
+<div class="carta rolagem">
+<table>
+  <thead><tr><th>#</th><th>Momento</th><th>Ator</th><th>Tipo</th><th>Dados</th><th>Hash</th></tr></thead>
+  <tbody>
+  {% for evento in eventos %}
+    <tr>
+      <td>{{ evento.sequencia }}</td>
+      <td>{{ evento.momento|date:"d/m/Y H:i" }}</td>
+      <td>{{ evento.ator|default:"—" }}</td>
+      <td><code>{{ evento.tipo }}</code></td>
+      <td style="font-size:.8rem">{{ evento.dados }}</td>
+      <td style="font-size:.75rem"><code>{{ evento.hash|slice:":12" }}…</code></td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="6" class="sub">Nenhum evento registrado ainda.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}
