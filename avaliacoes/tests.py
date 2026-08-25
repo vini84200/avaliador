@@ -2290,3 +2290,51 @@ class TestesTreinoPelaImportacao(BaseComPesquisa):
         normais = [item for item, tipo, _ in fila if tipo == Atribuicao.Tipo.NORMAL]
         self.assertTrue(all(not item.e_ouro for item in normais),
                         "item-ouro vazou para a parte normal da fila")
+
+
+class TestesComandoSorteia(BaseComPesquisa):
+    """O sorteio por linha de comando precisa dar as mesmas garantias da interface.
+
+    O comando chamava `amostragem.sortear` direto, pulando a camada de serviço —
+    e com ela o selo da semente e o registro na cadeia. Um estudo montado
+    inteiramente por CLI, que é o fluxo documentado no MANUAL §12, ficava sem
+    nenhuma das duas, silenciosamente.
+    """
+
+    def test_comando_sela_a_semente_e_registra_o_sorteio(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        self.montar()
+        self.assertFalse(self.pesquisa.semente_compromisso)
+
+        call_command("sortear_filas", self.pesquisa.slug, stdout=StringIO())
+
+        self.pesquisa.refresh_from_db()
+        self.assertTrue(self.pesquisa.semente_compromisso,
+                        "o comando não selou a semente")
+        self.assertIn("filas_sorteadas",
+                      list(self.pesquisa.eventos.values_list("tipo", flat=True)),
+                      "o comando não registrou o sorteio na cadeia")
+
+    def test_comando_recusa_sem_avaliadores(self):
+        from io import StringIO
+
+        from django.core.management import CommandError, call_command
+
+        self.montar(n_avaliadores=0)
+        with self.assertRaises(CommandError):
+            call_command("sortear_filas", self.pesquisa.slug, stdout=StringIO(),
+                         stderr=StringIO())
+
+    def test_comando_nao_imprime_a_semente(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        self.montar()
+        saida = StringIO()
+        call_command("sortear_filas", self.pesquisa.slug, stdout=saida)
+        self.assertNotIn(str(self.pesquisa.semente), saida.getvalue(),
+                         "o comando vazou a semente no stdout")

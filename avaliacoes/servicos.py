@@ -270,7 +270,7 @@ def resumo_itens_ouro(pesquisa):
 # dois lugares — o painel da pesquisa e as ações em lote da listagem — e uma
 # regra que valesse só em um dos caminhos seria pior que não existir.
 
-def sortear_filas(pesquisa, usuario=None):
+def sortear_filas(pesquisa, usuario=None, substituir=False):
     """Monta as filas. Devolve [(nível, mensagem)]."""
     from .amostragem import sortear
 
@@ -281,7 +281,7 @@ def sortear_filas(pesquisa, usuario=None):
     # resultado, e sortear de novo com outra semente até gostar do que saiu.
     mensagens = list(comprometer_semente(pesquisa, usuario))
 
-    criadas = sortear(pesquisa)
+    criadas = sortear(pesquisa, substituir=substituir)
     if not criadas:
         return mensagens + [("aviso", "Nada a sortear: todos os avaliadores já têm fila.")]
 
