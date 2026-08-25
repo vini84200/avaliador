@@ -426,9 +426,15 @@ def destravar_protocolo(pesquisa, justificativa="", usuario=None):
                  "reportar depois o que mudou e por quê.")]
     if pesquisa.estado == pesquisa.Estado.RASCUNHO:
         return [("aviso", "Pesquisa em rascunho: o protocolo já é editável.")]
-    pesquisa.protocolo_destravado = True
-    pesquisa.protocolo_justificativa_pendente = justificativa[:500]
-    pesquisa.save(update_fields=["protocolo_destravado", "protocolo_justificativa_pendente"])
+    with transaction.atomic():
+        pesquisa.protocolo_destravado = True
+        pesquisa.protocolo_justificativa_pendente = justificativa[:500]
+        pesquisa.save(update_fields=["protocolo_destravado", "protocolo_justificativa_pendente"])
+        # Quem destravou é tão importante quanto o porquê: até aqui o argumento
+        # `usuario` era recebido e descartado, e só quem retravava ficava
+        # registrado.
+        auditoria.registrar(pesquisa, "protocolo_destravado",
+                            {"justificativa": justificativa[:500]}, usuario)
     return [("aviso",
              "Protocolo destravado. Faça as alterações e trave de volta — a nova versão só "
              "entra no histórico ao travar.")]
@@ -440,13 +446,23 @@ def retravar_protocolo(pesquisa, usuario=None):
         return [("aviso", "O protocolo já está travado.")]
 
     justificativa = pesquisa.protocolo_justificativa_pendente
-    if not diferencas_protocolo(pesquisa):
-        pesquisa.protocolo_destravado = False
-        pesquisa.protocolo_justificativa_pendente = ""
-        pesquisa.save(update_fields=["protocolo_destravado", "protocolo_justificativa_pendente"])
+    mudancas = diferencas_protocolo(pesquisa)
+    if not mudancas:
+        with transaction.atomic():
+            pesquisa.protocolo_destravado = False
+            pesquisa.protocolo_justificativa_pendente = ""
+            pesquisa.save(update_fields=["protocolo_destravado",
+                                         "protocolo_justificativa_pendente"])
+            auditoria.registrar(pesquisa, "protocolo_retravado_sem_mudanca", {}, usuario)
         return [("sucesso", "Protocolo travado de volta. Nada havia mudado.")]
 
-    registrar_protocolo(pesquisa, justificativa=justificativa, usuario=usuario)
+    with transaction.atomic():
+        registrar_protocolo(pesquisa, justificativa=justificativa, usuario=usuario)
+        auditoria.registrar(pesquisa, "protocolo_alterado", {
+            "versao": len(pesquisa.protocolo_versoes),
+            "justificativa": justificativa,
+            "mudancas": mudancas,
+        }, usuario)
     versao = len(pesquisa.protocolo_versoes)
     return [("sucesso",
              f"Protocolo travado como versão {versao}. As versões anteriores seguem no "

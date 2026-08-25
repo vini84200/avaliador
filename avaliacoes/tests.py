@@ -1779,3 +1779,90 @@ class TestesCadeiaDeAuditoria(BaseComPesquisa):
         evento.refresh_from_db()
         self.assertEqual(evento.ator, "quem_decidiu")
         self.assertTrue(auditoria.verificar_cadeia(self.pesquisa)["integra"])
+
+
+class TestesCicloAuditado(BaseComPesquisa):
+    """O ciclo de vida inteiro deixa rastro, e a semente fica selada até o fim."""
+
+    def _responder_um(self):
+        atribuicao = self.participacoes[0].atribuicoes.first()
+        resposta = Resposta.objects.create(atribuicao=atribuicao)
+        RespostaPergunta.objects.create(resposta=resposta, pergunta=self.pergunta, valor=4)
+        resposta.marcar_enviada()
+
+    def test_ciclo_completo_fica_registrado_na_cadeia(self):
+        from . import auditoria
+        from .servicos import abrir_coleta, encerrar_coleta, sortear_filas
+
+        self.montar()
+        self.pesquisa.estado = Pesquisa.Estado.RASCUNHO
+        self.pesquisa.save()
+        usuario = get_user_model().objects.create_user("coord_aud", password="x", is_staff=True)
+
+        sortear_filas(self.pesquisa, usuario)
+        abrir_coleta(self.pesquisa, usuario)
+        self._responder_um()
+        encerrar_coleta(self.pesquisa, usuario)
+
+        tipos = list(self.pesquisa.eventos.order_by("sequencia").values_list("tipo", flat=True))
+        self.assertEqual(
+            tipos,
+            ["semente_comprometida", "filas_sorteadas", "coleta_aberta", "coleta_encerrada"])
+        self.assertTrue(auditoria.verificar_cadeia(self.pesquisa)["integra"])
+        # E cada evento sabe quem decidiu.
+        for evento in self.pesquisa.eventos.all():
+            self.assertEqual(evento.ator, "coord_aud")
+
+    def test_semente_fica_selada_ate_o_desbloqueio(self):
+        from .servicos import conferir_compromisso_da_semente, sortear_filas
+
+        self.montar()
+        sortear_filas(self.pesquisa)
+        self.pesquisa.refresh_from_db()
+
+        self.assertTrue(self.pesquisa.semente_compromisso, "o sorteio não selou a semente")
+        self.assertTrue(self.pesquisa.semente_selada)
+        self.assertIsNone(conferir_compromisso_da_semente(self.pesquisa),
+                          "não há o que conferir enquanto a semente está selada")
+
+        # A semente não aparece em evento algum antes da revelação.
+        for evento in self.pesquisa.eventos.all():
+            self.assertNotIn("semente", evento.dados,
+                             f"o evento '{evento.tipo}' vazou a semente antes da hora")
+
+        usuario = get_user_model().objects.create_user("coord_rev", password="x", is_staff=True)
+        cliente = Client()
+        cliente.login(username="coord_rev", password="x")
+        cliente.post(f"/p/{self.pesquisa.slug}/analise/desbloquear/",
+                     {"conclusoes_cegas": "A parece melhor que B."})
+
+        self.pesquisa.refresh_from_db()
+        self.assertIsNotNone(self.pesquisa.semente_revelada_em)
+        self.assertFalse(self.pesquisa.semente_selada)
+        self.assertTrue(conferir_compromisso_da_semente(self.pesquisa),
+                        "o compromisso não confere com a semente revelada")
+
+    def test_compromisso_denuncia_semente_trocada(self):
+        from .servicos import conferir_compromisso_da_semente, revelar_semente, sortear_filas
+
+        self.montar()
+        sortear_filas(self.pesquisa)
+        # Alguém troca a semente depois do compromisso — exatamente o que o
+        # esquema existe para impedir que passe despercebido.
+        self.pesquisa.semente = self.pesquisa.semente + 1
+        self.pesquisa.save(update_fields=["semente"])
+        revelar_semente(self.pesquisa)
+
+        self.assertFalse(conferir_compromisso_da_semente(self.pesquisa),
+                         "trocar a semente depois do compromisso passou despercebido")
+
+    def test_digest_do_plano_muda_se_as_filas_mudarem(self):
+        from .servicos import digest_do_plano, sortear_filas
+
+        self.montar()
+        sortear_filas(self.pesquisa)
+        antes = digest_do_plano(self.pesquisa)
+
+        Atribuicao.objects.filter(participacao=self.participacoes[0]).order_by("ordem").first().delete()
+        self.assertNotEqual(antes, digest_do_plano(self.pesquisa),
+                            "mexer nas filas precisa mudar o digest")

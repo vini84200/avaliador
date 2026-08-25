@@ -28,6 +28,24 @@ from .servicos import (
 NIVEIS = {"sucesso": messages.SUCCESS, "aviso": messages.WARNING, "erro": messages.ERROR}
 
 
+def _auditar_gabarito(request, pesquisa, item, acao):
+    """Registra mudança de gabarito de item-ouro.
+
+    O gabarito não cabe no snapshot do protocolo — ele é por item, não da
+    pesquisa —, e por isso alterá-lo no meio da coleta não aparece em diff
+    nenhum. Mudar o gabarito depois de a coleta abrir muda retroativamente a
+    nota de atenção de quem já respondeu, então precisa de rastro próprio.
+    """
+    from . import auditoria
+
+    auditoria.registrar(pesquisa, "gabarito_alterado", {
+        "item": item.pk,
+        "chave_externa": item.chave_externa,
+        "acao": acao,
+        "com_coleta_aberta": pesquisa.estado == Pesquisa.Estado.COLETA,
+    }, request.user)
+
+
 def _relatar(request, pesquisa, resultado):
     for nivel, texto in resultado:
         prefixo = f"'{pesquisa.nome}': " if pesquisa else ""
@@ -157,20 +175,25 @@ class PesquisaAdmin(admin.ModelAdmin):
 
     # ------------------------------------------------------------- ações
 
+    # As ações em lote e os botões do painel chamam os mesmos serviços, e os dois
+    # caminhos precisam passar o usuário: um evento de auditoria sem ator
+    # registra que algo aconteceu sem registrar quem decidiu, que é metade do
+    # valor do registro.
+
     @admin.action(description="Sortear filas dos avaliadores")
     def acao_sortear(self, request, queryset):
         for pesquisa in queryset:
-            _relatar(request, pesquisa, sortear_filas(pesquisa))
+            _relatar(request, pesquisa, sortear_filas(pesquisa, request.user))
 
     @admin.action(description="Abrir coleta")
     def acao_abrir(self, request, queryset):
         for pesquisa in queryset:
-            _relatar(request, pesquisa, abrir_coleta(pesquisa))
+            _relatar(request, pesquisa, abrir_coleta(pesquisa, request.user))
 
     @admin.action(description="Encerrar coleta")
     def acao_encerrar(self, request, queryset):
         for pesquisa in queryset:
-            _relatar(request, pesquisa, encerrar_coleta(pesquisa))
+            _relatar(request, pesquisa, encerrar_coleta(pesquisa, request.user))
 
     # ------------------------------------------------------- telas próprias
 
@@ -215,10 +238,10 @@ class PesquisaAdmin(admin.ModelAdmin):
         pesquisa = get_object_or_404(Pesquisa, pk=pk)
 
         operacoes = {
-            "sortear": sortear_filas,
-            "abrir": abrir_coleta,
-            "encerrar": encerrar_coleta,
-            "reabrir": reabrir_coleta,
+            "sortear": lambda p: sortear_filas(p, request.user),
+            "abrir": lambda p: abrir_coleta(p, request.user),
+            "encerrar": lambda p: encerrar_coleta(p, request.user),
+            "reabrir": lambda p: reabrir_coleta(p, request.user),
             "destravar": lambda p: destravar_protocolo(
                 p, request.POST.get("justificativa", ""), request.user),
             "retravar": lambda p: retravar_protocolo(p, request.user),
@@ -298,6 +321,7 @@ class PesquisaAdmin(admin.ModelAdmin):
         if request.method == "POST" and request.POST.get("acao") == "remover":
             alvo = get_object_or_404(Item, pk=request.POST.get("item"),
                                      populacao__pesquisa=pesquisa)
+            _auditar_gabarito(request, pesquisa, alvo, "removido")
             alvo.e_ouro, alvo.gabarito, alvo.explicacao = False, {}, ""
             alvo.save(update_fields=["e_ouro", "gabarito", "explicacao"])
             messages.info(request, f"'{alvo.chave_externa}' deixou de ser item-ouro.")
@@ -324,6 +348,7 @@ class PesquisaAdmin(admin.ModelAdmin):
                     item.explicacao = formulario.cleaned_data["explicacao"]
                     item.e_ouro = True
                     item.save(update_fields=["gabarito", "explicacao", "e_ouro"])
+                    _auditar_gabarito(request, pesquisa, item, "definido")
                     messages.success(request, f"'{item.chave_externa}' virou item-ouro.")
                     return redirect("admin:avaliacoes_pesquisa_itens_ouro", pk)
 
@@ -469,8 +494,54 @@ class PopulacaoAdmin(admin.ModelAdmin):
         })
 
 
+class ExclusaoAuditadaMixin:
+    """Registra exclusões na cadeia de auditoria.
+
+    Exclusão de avaliador e de item são editáveis direto na listagem
+    (`list_editable`) e não passam por serviço algum, então `save_model` é o
+    único ponto por onde dá para interceptá-las. O critério deveria ser fixado
+    antes da coleta; registrar *quando* cada exclusão foi decidida é o que
+    permite conferir depois se ela veio antes ou depois de ver os resultados.
+    """
+
+    campo_exclusao = None
+    campo_motivo = "motivo_exclusao"
+
+    def pesquisa_do_objeto(self, obj):
+        raise NotImplementedError
+
+    def save_model(self, request, obj, form, change):
+        anterior = None
+        if change and obj.pk:
+            anterior = type(obj).objects.filter(pk=obj.pk).values_list(
+                self.campo_exclusao, flat=True).first()
+        super().save_model(request, obj, form, change)
+
+        atual = getattr(obj, self.campo_exclusao)
+        if anterior is not None and bool(anterior) == bool(atual):
+            return
+        from . import auditoria
+
+        pesquisa = self.pesquisa_do_objeto(obj)
+        if pesquisa is None:
+            return
+        auditoria.registrar(pesquisa, "exclusao_alterada", {
+            "alvo": type(obj).__name__.lower(),
+            "id": obj.pk,
+            "identificacao": str(obj),
+            "excluido": bool(atual),
+            "motivo": getattr(obj, self.campo_motivo, ""),
+            "desbloqueada": pesquisa.desbloqueada_em is not None,
+        }, request.user)
+
+
 @admin.register(Item)
-class ItemAdmin(admin.ModelAdmin):
+class ItemAdmin(ExclusaoAuditadaMixin, admin.ModelAdmin):
+    campo_exclusao = "excluido"
+
+    def pesquisa_do_objeto(self, obj):
+        return obj.populacao.pesquisa
+
     list_display = ["chave_externa", "populacao", "e_ouro", "tem_explicacao",
                     "excluido", "motivo_exclusao", "acoes"]
     list_filter = ["populacao__pesquisa", "populacao", "e_ouro", "excluido"]
@@ -511,6 +582,8 @@ class ItemAdmin(admin.ModelAdmin):
             item.explicacao = formulario.cleaned_data["explicacao"]
             item.e_ouro = bool(item.gabarito)
             item.save(update_fields=["gabarito", "explicacao", "e_ouro"])
+            _auditar_gabarito(request, pesquisa, item,
+                              "definido" if item.gabarito else "removido")
             messages.success(
                 request,
                 f"Gabarito salvo com {len(item.gabarito)} pergunta(s)." if item.gabarito
@@ -532,7 +605,12 @@ class ChecagemCegamentoAdmin(admin.ModelAdmin):
 
 
 @admin.register(Participacao)
-class ParticipacaoAdmin(admin.ModelAdmin):
+class ParticipacaoAdmin(ExclusaoAuditadaMixin, admin.ModelAdmin):
+    campo_exclusao = "excluida"
+
+    def pesquisa_do_objeto(self, obj):
+        return obj.pesquisa
+
     list_display = ["avaliador", "pesquisa", "ativa", "e_especialista", "excluida",
                     "consentiu", "progresso_texto"]
     list_filter = ["pesquisa", "ativa", "e_especialista", "excluida"]

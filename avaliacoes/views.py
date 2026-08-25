@@ -16,7 +16,9 @@ from django.utils import timezone
 from .amostragem import proxima_atribuicao
 from .analise import montar_analise
 from .exportacao import exportar_respostas_csv, gerar_script_analise
+from . import auditoria
 from .servicos import campos_para_exibir as _campos_para_exibir
+from .servicos import revelar_semente
 from .models import (
     ChecagemCegamento, Participacao, Pergunta, Pesquisa, Resposta,
     RespostaPergunta, RespostaRotulo,
@@ -299,6 +301,9 @@ def desbloquear(request, slug):
         if conclusoes:
             pesquisa.conclusoes_cegas = conclusoes
             pesquisa.save(update_fields=["conclusoes_cegas"])
+        if conclusoes:
+            auditoria.registrar(pesquisa, "conclusoes_cegas_registradas",
+                                {"tamanho": len(conclusoes)}, request.user)
         if not pesquisa.pode_desbloquear():
             messages.error(
                 request,
@@ -307,6 +312,12 @@ def desbloquear(request, slug):
             )
             return redirect("analise", slug=slug)
         pesquisa.desbloquear()
+        # A revelação da semente pega carona no desbloqueio: ele já é
+        # irreversível e já exige as conclusões cegas por escrito, então não
+        # cria um segundo momento crítico para o pesquisador entender.
+        for _nivel, texto in revelar_semente(pesquisa, request.user):
+            messages.info(request, texto)
+        auditoria.registrar(pesquisa, "populacoes_reveladas", {}, request.user)
         messages.warning(
             request,
             "Pesquisa aberta: as populações agora aparecem identificadas. "
@@ -318,6 +329,10 @@ def desbloquear(request, slug):
 @user_passes_test(lambda u: u.is_staff)
 def exportar(request, slug):
     pesquisa = get_object_or_404(Pesquisa, slug=slug)
+    # Exportar é liberar os dados para fora da plataforma; fazê-lo antes do
+    # desbloqueio é legítimo, mas precisa aparecer no registro.
+    auditoria.registrar(pesquisa, "dados_exportados",
+                        {"formato": "csv", "cega": pesquisa.cega}, request.user)
     conteudo = exportar_respostas_csv(pesquisa)
     resposta = HttpResponse(conteudo, content_type="text/csv; charset=utf-8")
     resposta["Content-Disposition"] = f'attachment; filename="respostas_{pesquisa.slug}.csv"'
