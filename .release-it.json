@@ -9,7 +9,10 @@
   },
   "github": {
     "release": true,
-    "releaseName": "v${version}"
+    "releaseName": "v${version}",
+    "comments": {
+      "submit": true
+    }
   },
   "npm": false,
   "hooks": {
