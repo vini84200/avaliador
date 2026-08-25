@@ -1,6 +1,6 @@
 [project]
 name = "avaliador"
-version = "0.2.0"
+version = "0.3.0"
 description = "Plataforma de validação de gerações por especialistas, com desenho cego e análise estatística."
 requires-python = ">=3.13,<3.14"
 dependencies = [

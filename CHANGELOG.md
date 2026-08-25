@@ -1,5 +1,20 @@
 # Registro de mudanças
 
+## [0.3.0](https://github.com/vini84200/avaliador/compare/v0.2.0...v0.3.0) (2026-08-25)
+
+### Features
+
+* **analise:** desfecho primário, aviso de comparações, pausa e fadiga por metade ([9b1705f](https://github.com/vini84200/avaliador/commit/9b1705f6b918595907ae183e6e0015ce168559af))
+* **auditoria:** ancoragem externa da cadeia por carimbo de tempo ([7899bfa](https://github.com/vini84200/avaliador/commit/7899bfaf7f554a11a9637bef5bfc601c971a2d0a))
+* **auditoria:** cadeia de hashes e compromisso sobre a semente do sorteio ([e75aa3d](https://github.com/vini84200/avaliador/commit/e75aa3d2e0c2a3ccaccbe33bd2685d46d4401480))
+* **auditoria:** registra a versão do código em cada evento ([440b5f7](https://github.com/vini84200/avaliador/commit/440b5f772165a8e809f0d1aa23408ec364cf9982))
+* **auditoria:** registra as decisões do estudo e revela a semente no desbloqueio ([0fb5d3c](https://github.com/vini84200/avaliador/commit/0fb5d3c143e88f0f54ed949c7f7b2f50b4c7b100))
+* **auditoria:** regras automáticas, tela de inspeção e relatório para LLM ([73141df](https://github.com/vini84200/avaliador/commit/73141dfed91c2ae0da40d3e68917c85832b12ae3))
+
+### Bug Fixes
+
+* **amostragem:** torna o sorteio determinado apenas pela semente ([35b45b5](https://github.com/vini84200/avaliador/commit/35b45b505a9b4cdc97b42d84259ac32eb59a9dbd))
+
 ## 0.2.0 (2026-08-25)
 
 ### Features
