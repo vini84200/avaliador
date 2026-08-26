@@ -6,10 +6,12 @@ origem. Não voltar é uma decisão de desenho — revisar julgamentos anteriore
 depois de ver itens de outra população introduz exatamente a comparação
 implícita que o cegamento existe para evitar.
 """
+from functools import wraps
+
 from django.contrib import messages
-from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.decorators import login_required
 from django.db import transaction
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 
@@ -18,11 +20,45 @@ from .analise import montar_analise
 from .exportacao import exportar_respostas_csv, gerar_script_analise
 from . import auditoria
 from .servicos import campos_para_exibir as _campos_para_exibir
-from .servicos import registrar_consentimento, revelar_semente
+from .servicos import (
+    eh_pesquisador, pode_gerenciar, pode_visualizar, registrar_consentimento,
+    revelar_semente,
+)
 from .models import (
     ChecagemCegamento, Participacao, Pergunta, Pesquisa, Resposta,
     RespostaPergunta, RespostaRotulo,
 )
+
+
+def requer_visualizacao(view):
+    """Login + acesso de leitura à pesquisa do `slug` — dono, superusuário, ou
+    visualizador concedido. Não exige `is_staff`: é isso que permite conceder
+    acesso de leitura a alguém sem conta de gestão nenhuma.
+
+    404, não 403 — quem não tem acesso não deve nem saber que a pesquisa
+    existe.
+    """
+    @wraps(view)
+    @login_required
+    def wrapper(request, slug, *args, **kwargs):
+        pesquisa = get_object_or_404(Pesquisa, slug=slug)
+        if not pode_visualizar(request.user, pesquisa):
+            raise Http404()
+        return view(request, slug, *args, **kwargs)
+    return wrapper
+
+
+def requer_gerencia(view):
+    """Como `requer_visualizacao`, mas nunca para um mero visualizador —
+    reservado a ações de gestão (hoje, só o desbloqueio, que é irreversível)."""
+    @wraps(view)
+    @login_required
+    def wrapper(request, slug, *args, **kwargs):
+        pesquisa = get_object_or_404(Pesquisa, slug=slug)
+        if not pode_gerenciar(request.user, pesquisa):
+            raise Http404()
+        return view(request, slug, *args, **kwargs)
+    return wrapper
 
 
 # Ordem de apresentação: o que dá para fazer agora vem primeiro, o que está
@@ -70,10 +106,25 @@ def painel(request):
         })
 
     linhas.sort(key=lambda l: (ORDEM_SITUACAO[l["situacao"]], l["participacao"].pesquisa.nome))
+
+    # Geridas: só as do próprio pesquisador (mais as órfãs), nunca as alheias
+    # — era aqui que qualquer staff via TODA pesquisa do sistema. Visualizáveis:
+    # concessões explícitas de Visualizador, para QUALQUER usuário — é o que
+    # dá a alguém sem conta de gestão nenhuma um lugar para chegar após o login.
+    if eh_pesquisador(request.user):
+        from django.db.models import Q
+
+        geridas = (Pesquisa.objects.all() if request.user.is_superuser else
+                  Pesquisa.objects.filter(Q(dono=request.user) | Q(dono__isnull=True)))
+    else:
+        geridas = Pesquisa.objects.none()
+    visualizaveis = Pesquisa.objects.filter(visualizadores__usuario=request.user)
+
     return render(request, "avaliacoes/painel.html", {
         "linhas": linhas,
-        "pode_analisar": request.user.is_staff,
-        "pesquisas": Pesquisa.objects.all() if request.user.is_staff else [],
+        "pode_analisar": eh_pesquisador(request.user),
+        "pesquisas": geridas,
+        "pesquisas_visualizaveis": visualizaveis,
     })
 
 
@@ -296,13 +347,13 @@ def _comparar_com_gabarito(resposta, perguntas):
     return linhas
 
 
-@user_passes_test(lambda u: u.is_staff)
+@requer_visualizacao
 def analise(request, slug):
     pesquisa = get_object_or_404(Pesquisa, slug=slug)
     return render(request, "avaliacoes/analise.html", montar_analise(pesquisa))
 
 
-@user_passes_test(lambda u: u.is_staff)
+@requer_gerencia
 def desbloquear(request, slug):
     """Revela a identidade das populações. Ação explícita e irreversível para
     que a leitura cega dos resultados seja o padrão, não uma disciplina
@@ -338,7 +389,7 @@ def desbloquear(request, slug):
     return redirect("analise", slug=slug)
 
 
-@user_passes_test(lambda u: u.is_staff)
+@requer_visualizacao
 def exportar(request, slug):
     pesquisa = get_object_or_404(Pesquisa, slug=slug)
     # Exportar é liberar os dados para fora da plataforma; fazê-lo antes do
@@ -351,7 +402,7 @@ def exportar(request, slug):
     return resposta
 
 
-@user_passes_test(lambda u: u.is_staff)
+@requer_visualizacao
 def exportar_script(request, slug):
     """Script R da análise confirmatória, pronto para rodar ao lado do CSV."""
     pesquisa = get_object_or_404(Pesquisa, slug=slug)
@@ -360,7 +411,7 @@ def exportar_script(request, slug):
     return resposta
 
 
-@user_passes_test(lambda u: u.is_staff)
+@requer_visualizacao
 def auditoria_ver(request, slug):
     """Registro de auditoria do estudo: cadeia, regras e eventos."""
     pesquisa = get_object_or_404(Pesquisa, slug=slug)
@@ -375,7 +426,7 @@ def auditoria_ver(request, slug):
     })
 
 
-@user_passes_test(lambda u: u.is_staff)
+@requer_visualizacao
 def auditoria_json(request, slug):
     """Registro completo em JSON, para verificação independente."""
     import json
@@ -388,7 +439,7 @@ def auditoria_json(request, slug):
     return resposta
 
 
-@user_passes_test(lambda u: u.is_staff)
+@requer_visualizacao
 def auditoria_llm(request, slug):
     """Registro em texto, ordenado para inspeção automatizada."""
     pesquisa = get_object_or_404(Pesquisa, slug=slug)

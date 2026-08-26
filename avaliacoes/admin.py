@@ -10,20 +10,38 @@ nenhuma etapa.
 import secrets
 
 from django.contrib import admin, messages
-from django.db.models import Count
 from django.contrib.auth import get_user_model
+from django.db.models import Count, Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
 from django.utils.html import format_html
 from django.utils.text import slugify
 
 from . import assistente, auditoria, estatistica
-from .forms import CriarAvaliadoresForm, DefinicaoPesquisaForm, GabaritoForm, ImportarItensForm
+from .forms import (
+    CriarAvaliadoresForm, CriarVisualizadoresForm, DefinicaoPesquisaForm, GabaritoForm,
+    ImportarItensForm,
+)
 from .servicos import (
     abrir_coleta, campos_para_exibir, destravar_protocolo, diagnosticar_exibicao,
-    diferencas_protocolo, encerrar_coleta, protocolo_travado, reabrir_coleta,
-    resumo_itens_ouro, retravar_protocolo, sortear_filas,
+    diferencas_protocolo, encerrar_coleta, pode_gerenciar, protocolo_travado, reabrir_coleta,
+    registrar_visualizador, remover_visualizador, resumo_itens_ouro, retravar_protocolo,
+    sortear_filas,
 )
+
+
+def _pesquisa_gerenciavel_ou_404(request, pk):
+    """Busca a pesquisa e barra quem não pode geri-la.
+
+    404, não 403: um pesquisador que não é dono não deve nem saber que a
+    pesquisa existe — 403 confirmaria a existência de algo que ele não pode
+    ver, 404 não confirma nada.
+    """
+    pesquisa = get_object_or_404(Pesquisa, pk=pk)
+    if not pode_gerenciar(request.user, pesquisa):
+        raise Http404()
+    return pesquisa
 
 NIVEIS = {"sucesso": messages.SUCCESS, "aviso": messages.WARNING, "erro": messages.ERROR}
 
@@ -55,6 +73,32 @@ from .models import (
     Atribuicao, ChecagemCegamento, Item, Participacao, Pergunta, Pesquisa,
     Populacao, RascunhoPesquisa, Resposta, RespostaPergunta, RespostaRotulo, Rotulo,
 )
+
+
+class RestritoAoDonoAdminMixin:
+    """Escopa o queryset do admin a `dono == request.user`.
+
+    Pesquisas órfãs (`dono=None` — criadas antes deste controle existir, ou
+    por linha de comando sem `--dono`) ficam visíveis a qualquer pesquisador:
+    não são exceção especial, é a regra de sempre não escondendo histórico.
+
+    `CAMINHO_DONO` é o caminho de lookup até `Pesquisa.dono` a partir DESTE
+    model (`"dono"` para a própria Pesquisa, `"pesquisa__dono"`,
+    `"populacao__pesquisa__dono"`, etc.). Isso basta para changelist e
+    changeform padrão do Django: `ModelAdmin.get_object` busca através de
+    `get_queryset`, então o pk de outro dono já cai em 404 sozinho — não é
+    preciso reimplementar `has_view/change/delete_permission` objeto a objeto.
+    """
+
+    CAMINHO_DONO = "dono"
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.user.is_superuser:
+            return qs
+        return qs.filter(
+            Q(**{self.CAMINHO_DONO: request.user}) | Q(**{f"{self.CAMINHO_DONO}__isnull": True})
+        )
 
 
 class PopulacaoInline(admin.TabularInline):
@@ -102,7 +146,8 @@ class ParticipacaoInline(admin.TabularInline):
 
 
 @admin.register(Pesquisa)
-class PesquisaAdmin(admin.ModelAdmin):
+class PesquisaAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "dono"
     list_display = ["nome", "estado", "cega_dupla", "modo_treino", "total_itens", "avaliadores", "acoes"]
     change_list_template = "admin/avaliacoes/lista_pesquisas.html"
     list_filter = ["estado", "cega_dupla", "modo_treino"]
@@ -110,7 +155,7 @@ class PesquisaAdmin(admin.ModelAdmin):
     inlines = [PopulacaoInline, PerguntaInline, RotuloInline, ParticipacaoInline]
     actions = ["acao_sortear", "acao_abrir", "acao_encerrar"]
     fieldsets = [
-        (None, {"fields": ["nome", "slug", "descricao", "instrucoes", "estado"]}),
+        (None, {"fields": ["nome", "slug", "descricao", "instrucoes", "estado", "dono"]}),
         ("Exibição dos itens", {"fields": ["campos_exibicao"]}),
         ("Sorteio e controles de viés", {
             "fields": ["itens_por_avaliador", "fracao_sobreposicao", "fracao_reteste",
@@ -152,7 +197,16 @@ class PesquisaAdmin(admin.ModelAdmin):
         # antídoto contra a reinterpretação retrospectiva.
         if obj and obj.desbloqueada_em is not None:
             campos.append("conclusoes_cegas")
+        # Só superusuário reatribui posse — um pesquisador não pode tomar para
+        # si (ou entregar a outro) uma pesquisa órfã editando o campo.
+        if not request.user.is_superuser:
+            campos.append("dono")
         return campos
+
+    def save_model(self, request, obj, form, change):
+        if not change and not obj.dono_id:
+            obj.dono = request.user
+        super().save_model(request, obj, form, change)
 
     def get_fieldsets(self, request, obj=None):
         """Some com a semente enquanto ela está selada.
@@ -231,6 +285,8 @@ class PesquisaAdmin(admin.ModelAdmin):
                  name="avaliacoes_pesquisa_painel"),
             path("<int:pk>/avaliadores/", self.admin_site.admin_view(self.view_avaliadores),
                  name="avaliacoes_pesquisa_avaliadores"),
+            path("<int:pk>/visualizadores/", self.admin_site.admin_view(self.view_visualizadores),
+                 name="avaliacoes_pesquisa_visualizadores"),
             path("<int:pk>/previa/", self.admin_site.admin_view(self.view_previa),
                  name="avaliacoes_pesquisa_previa"),
             path("<int:pk>/itens-ouro/", self.admin_site.admin_view(self.view_itens_ouro),
@@ -246,7 +302,7 @@ class PesquisaAdmin(admin.ModelAdmin):
         um campo de exibição que não resolve em item nenhum, só é descoberto
         quando os dados já estão contaminados.
         """
-        pesquisa = get_object_or_404(Pesquisa, pk=pk)
+        pesquisa = _pesquisa_gerenciavel_ou_404(request, pk)
 
         operacoes = {
             "sortear": lambda p: sortear_filas(p, request.user),
@@ -355,7 +411,7 @@ class PesquisaAdmin(admin.ModelAdmin):
         JSON — é onde se erra o código da pergunta ou o formato da faixa, e um
         gabarito errado calibra todos os avaliadores na direção errada.
         """
-        pesquisa = get_object_or_404(Pesquisa, pk=pk)
+        pesquisa = _pesquisa_gerenciavel_ou_404(request, pk)
         perguntas = list(pesquisa.perguntas.all())
         candidatos = Item.objects.filter(populacao__pesquisa=pesquisa, e_ouro=False)
 
@@ -409,7 +465,7 @@ class PesquisaAdmin(admin.ModelAdmin):
         """Mostra um item exatamente como o avaliador o verá, com o diagnóstico
         dos campos ao lado. É a forma de validar a interface definida sem abrir
         a coleta nem entrar como avaliador."""
-        pesquisa = get_object_or_404(Pesquisa, pk=pk)
+        pesquisa = _pesquisa_gerenciavel_ou_404(request, pk)
         itens = Item.objects.filter(populacao__pesquisa=pesquisa)
         item_id = request.GET.get("item")
         item = itens.filter(pk=item_id).first() if item_id else itens.order_by("?").first()
@@ -450,7 +506,7 @@ class PesquisaAdmin(admin.ModelAdmin):
         })
 
     def view_avaliadores(self, request, pk):
-        pesquisa = get_object_or_404(Pesquisa, pk=pk)
+        pesquisa = _pesquisa_gerenciavel_ou_404(request, pk)
         formulario = CriarAvaliadoresForm(request.POST or None)
         senhas = []
         if request.method == "POST" and formulario.is_valid():
@@ -476,9 +532,47 @@ class PesquisaAdmin(admin.ModelAdmin):
             "participacoes": pesquisa.participacoes.select_related("avaliador"),
         })
 
+    def view_visualizadores(self, request, pk):
+        """Concede acesso só-leitura (análise, auditoria, exportações) a uma
+        pesquisa — sem `is_staff`, sem gestão, nunca desbloqueio.
+
+        Espelha `view_avaliadores`: contas novas ganham senha aleatória
+        mostrada uma única vez; contas existentes só recebem a concessão.
+        """
+        pesquisa = _pesquisa_gerenciavel_ou_404(request, pk)
+
+        if request.method == "POST" and request.POST.get("acao") == "remover":
+            usuario = get_object_or_404(get_user_model(), pk=request.POST.get("usuario"))
+            remover_visualizador(pesquisa, usuario, request.user)
+            messages.info(request, f"'{usuario}' deixou de visualizar esta pesquisa.")
+            return redirect("admin:avaliacoes_pesquisa_visualizadores", pk)
+
+        formulario = CriarVisualizadoresForm(request.POST or None)
+        senhas = []
+        if request.method == "POST" and formulario.is_valid():
+            Usuario = get_user_model()
+            for nome in formulario.nomes():
+                usuario, criado = Usuario.objects.get_or_create(username=nome)
+                if criado:
+                    senha = secrets.token_urlsafe(9)
+                    usuario.set_password(senha)
+                    usuario.save()
+                    senhas.append((nome, senha))
+                registrar_visualizador(pesquisa, usuario, request.user)
+            messages.success(request, f"{len(formulario.nomes())} visualizador(es) concedido(s).")
+        return render(request, "admin/avaliacoes/visualizadores.html", {
+            **self.admin_site.each_context(request),
+            "title": f"Visualizadores — {pesquisa.nome}",
+            "pesquisa": pesquisa,
+            "form": formulario,
+            "senhas": senhas,
+            "visualizadores": pesquisa.visualizadores.select_related("usuario"),
+        })
+
 
 @admin.register(Populacao)
-class PopulacaoAdmin(admin.ModelAdmin):
+class PopulacaoAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "pesquisa__dono"
     list_display = ["nome", "pesquisa", "total_itens", "tamanho_total", "acoes"]
     list_filter = ["pesquisa"]
 
@@ -502,7 +596,9 @@ class PopulacaoAdmin(admin.ModelAdmin):
     def view_importar(self, request, pk):
         from .servicos import importar_registros
 
-        populacao = get_object_or_404(Populacao, pk=pk)
+        populacao = get_object_or_404(Populacao.objects.select_related("pesquisa"), pk=pk)
+        if not pode_gerenciar(request.user, populacao.pesquisa):
+            raise Http404()
         formulario = ImportarItensForm(request.POST or None, request.FILES or None)
         if request.method == "POST" and formulario.is_valid():
             try:
@@ -578,7 +674,8 @@ class ExclusaoAuditadaMixin:
 
 
 @admin.register(Item)
-class ItemAdmin(ExclusaoAuditadaMixin, admin.ModelAdmin):
+class ItemAdmin(RestritoAoDonoAdminMixin, ExclusaoAuditadaMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "populacao__pesquisa__dono"
     campo_exclusao = "excluido"
 
     def pesquisa_do_objeto(self, obj):
@@ -617,6 +714,8 @@ class ItemAdmin(ExclusaoAuditadaMixin, admin.ModelAdmin):
         """
         item = get_object_or_404(Item.objects.select_related("populacao__pesquisa"), pk=pk)
         pesquisa = item.populacao.pesquisa
+        if not pode_gerenciar(request.user, pesquisa):
+            raise Http404()
         perguntas = list(pesquisa.perguntas.all())
         formulario = GabaritoForm(request.POST or None, perguntas=perguntas, item=item)
         if request.method == "POST" and formulario.is_valid():
@@ -640,14 +739,16 @@ class ItemAdmin(ExclusaoAuditadaMixin, admin.ModelAdmin):
 
 
 @admin.register(ChecagemCegamento)
-class ChecagemCegamentoAdmin(admin.ModelAdmin):
+class ChecagemCegamentoAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "participacao__pesquisa__dono"
     list_display = ["participacao", "percebeu", "confianca", "respondida_em"]
     list_filter = ["percebeu", "participacao__pesquisa"]
     readonly_fields = ["participacao", "percebeu", "descricao", "confianca", "respondida_em"]
 
 
 @admin.register(Participacao)
-class ParticipacaoAdmin(ExclusaoAuditadaMixin, admin.ModelAdmin):
+class ParticipacaoAdmin(RestritoAoDonoAdminMixin, ExclusaoAuditadaMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "pesquisa__dono"
     campo_exclusao = "excluida"
 
     def pesquisa_do_objeto(self, obj):
@@ -669,13 +770,15 @@ class ParticipacaoAdmin(ExclusaoAuditadaMixin, admin.ModelAdmin):
 
 
 @admin.register(Atribuicao)
-class AtribuicaoAdmin(admin.ModelAdmin):
+class AtribuicaoAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "participacao__pesquisa__dono"
     list_display = ["participacao", "ordem", "item", "tipo"]
     list_filter = ["tipo", "participacao__pesquisa"]
 
 
 @admin.register(Resposta)
-class RespostaAdmin(admin.ModelAdmin):
+class RespostaAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "atribuicao__participacao__pesquisa__dono"
     list_display = ["atribuicao", "enviada_em", "segundos_gastos"]
     list_filter = ["atribuicao__participacao__pesquisa"]
 
@@ -689,8 +792,42 @@ class RascunhoPesquisaAdmin(admin.ModelAdmin):
     list_filter = ["etapa"]
     readonly_fields = ["definicao", "pesquisa", "criada_em", "atualizada_em"]
 
+    def get_queryset(self, request):
+        # Rascunho tem dono próprio (`criado_por`), não passa por `Pesquisa`
+        # — ainda não virou uma. Órfão (criado antes deste controle) fica
+        # visível a qualquer pesquisador, mesma regra do resto do app.
+        qs = super().get_queryset(request)
+        if request.user.is_superuser:
+            return qs
+        return qs.filter(Q(criado_por=request.user) | Q(criado_por__isnull=True))
 
-admin.site.register([Pergunta, Rotulo, RespostaPergunta, RespostaRotulo])
+
+@admin.register(Pergunta)
+class PerguntaAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "pesquisa__dono"
+    list_display = ["texto", "pesquisa", "tipo", "codigo"]
+    list_filter = ["pesquisa", "tipo"]
+
+
+@admin.register(Rotulo)
+class RotuloAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "pesquisa__dono"
+    list_display = ["nome", "pesquisa", "gravidade", "codigo"]
+    list_filter = ["pesquisa", "gravidade"]
+
+
+@admin.register(RespostaPergunta)
+class RespostaPerguntaAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "resposta__atribuicao__participacao__pesquisa__dono"
+    list_display = ["resposta", "pergunta", "valor"]
+    list_filter = ["pergunta__pesquisa"]
+
+
+@admin.register(RespostaRotulo)
+class RespostaRotuloAdmin(RestritoAoDonoAdminMixin, admin.ModelAdmin):
+    CAMINHO_DONO = "resposta__atribuicao__participacao__pesquisa__dono"
+    list_display = ["resposta", "rotulo"]
+    list_filter = ["rotulo__pesquisa"]
 admin.site.site_header = "Plataforma de validação por especialistas"
 admin.site.site_title = "Validação"
 admin.site.index_title = "Gestão de pesquisas"

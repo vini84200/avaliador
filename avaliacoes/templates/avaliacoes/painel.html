@@ -7,6 +7,7 @@
 .s-bloqueada{color:var(--alerta);background:var(--alerta-fraco)}
 .s-encerrada,.s-concluida{color:var(--tinta2);background:var(--borda)}
 .s-calibracao{color:var(--acento);background:var(--acento-fraco)}
+.s-neutro{color:var(--tinta2);background:var(--borda)}
 .bloqueio{background:var(--alerta-fraco);border:1px solid var(--alerta);border-radius:8px;
  padding:.7rem .9rem;margin:.7rem 0 0;font-size:.9rem}
 {% endblock %}
@@ -66,12 +67,26 @@
 {% endfor %}
 
 {% if pode_analisar %}
-<h2>Análise (coordenação)</h2>
+<h2>Suas pesquisas (gestão)</h2>
 {% for p in pesquisas %}
 <div class="carta">
   <strong>{{ p.nome }}</strong> — {{ p.get_estado_display }}
   {% if p.cega %}<span class="selo s-bloqueada">cega</span>{% endif %}
   <p style="margin:.75rem 0 0"><a href="{% url 'analise' p.slug %}">Ver análise</a></p>
+</div>
+{% empty %}
+<div class="carta">Nenhuma pesquisa sua ainda.</div>
+{% endfor %}
+{% endif %}
+
+{% if pesquisas_visualizaveis %}
+<h2>Concedidas a você para visualização</h2>
+{% for p in pesquisas_visualizaveis %}
+<div class="carta">
+  <strong>{{ p.nome }}</strong> — {{ p.get_estado_display }}
+  <span class="selo s-neutro">visualizador</span>
+  <p style="margin:.75rem 0 0"><a href="{% url 'analise' p.slug %}">Ver análise</a>
+    · <a href="{% url 'auditoria' p.slug %}">Auditoria</a></p>
 </div>
 {% endfor %}
 {% endif %}

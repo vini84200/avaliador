@@ -13,6 +13,7 @@ interrompe e retoma, e perder tudo ao fechar a aba seria o comportamento
 errado. Nada vira pesquisa antes da última etapa.
 """
 from django.contrib import messages
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from .forms import (
@@ -66,6 +67,21 @@ MODELOS_DE_ROTEIRO = {
 
 ESCALA_PADRAO = {"minimo": 1, "maximo": 5,
                  "ancoras": {"1": "muito ruim", "3": "aceitável", "5": "muito bom"}}
+
+
+def _rascunho_gerenciavel_ou_404(request, pk):
+    """Busca o rascunho e barra quem não pode continuá-lo.
+
+    404, não 403 — mesmo raciocínio de `_pesquisa_gerenciavel_ou_404` no admin:
+    não revelar que o rascunho existe a quem não tem acesso a ele. Rascunho
+    sem `criado_por` (anterior a este controle) fica acessível a qualquer
+    pesquisador, como toda pesquisa órfã.
+    """
+    rascunho = get_object_or_404(RascunhoPesquisa, pk=pk)
+    dono = rascunho.criado_por
+    if not request.user.is_superuser and dono is not None and dono != request.user:
+        raise Http404()
+    return rascunho
 
 
 def _contexto(rascunho, etapa_atual, **extra):
@@ -143,7 +159,7 @@ def _detectar_campos(rascunho):
 
 def exibicao(request, pk, admin_site):
     """Etapa 2 — o que o avaliador vê."""
-    rascunho = get_object_or_404(RascunhoPesquisa, pk=pk)
+    rascunho = _rascunho_gerenciavel_ou_404(request, pk)
     primeira = rascunho.populacoes.first()
     campos_sugeridos = rascunho.definicao.get("campos_detectados")
     if not campos_sugeridos:
@@ -186,7 +202,7 @@ def exibicao(request, pk, admin_site):
 
 def roteiro(request, pk, admin_site):
     """Etapa 3 — perguntas e rótulos de problema."""
-    rascunho = get_object_or_404(RascunhoPesquisa, pk=pk)
+    rascunho = _rascunho_gerenciavel_ou_404(request, pk)
 
     if request.method == "POST" and request.POST.get("modelo"):
         modelo = MODELOS_DE_ROTEIRO.get(request.POST["modelo"])
@@ -243,7 +259,7 @@ def roteiro(request, pk, admin_site):
 
 def parametros(request, pk, admin_site):
     """Etapa 4 — amostragem e controles de viés."""
-    rascunho = get_object_or_404(RascunhoPesquisa, pk=pk)
+    rascunho = _rascunho_gerenciavel_ou_404(request, pk)
     guardados = rascunho.definicao.get("parametros") or {}
     formulario = ParametrosForm(request.POST or None, initial=guardados or None)
     if request.method == "POST" and formulario.is_valid():
@@ -273,7 +289,7 @@ def parametros(request, pk, admin_site):
 
 def revisao(request, pk, admin_site):
     """Etapa 5 — prévia e criação."""
-    rascunho = get_object_or_404(RascunhoPesquisa, pk=pk)
+    rascunho = _rascunho_gerenciavel_ou_404(request, pk)
     parametros_salvos = rascunho.definicao.get("parametros") or {}
 
     if request.method == "POST":

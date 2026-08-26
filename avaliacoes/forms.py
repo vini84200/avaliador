@@ -73,6 +73,19 @@ class CriarAvaliadoresForm(forms.Form):
         return [n.strip() for n in self.cleaned_data["usuarios"].splitlines() if n.strip()]
 
 
+class CriarVisualizadoresForm(forms.Form):
+    usuarios = forms.CharField(
+        widget=forms.Textarea(attrs={"rows": 6}),
+        label="Nomes de usuário",
+        help_text="Um por linha. Contas existentes são apenas concedidas, sem alteração de "
+                  "senha. Não precisam ser avaliadores nem pesquisadores — é acesso só-leitura "
+                  "à análise, auditoria e exportações desta pesquisa, nada mais.",
+    )
+
+    def nomes(self):
+        return [n.strip() for n in self.cleaned_data["usuarios"].splitlines() if n.strip()]
+
+
 class DefinicaoPesquisaForm(forms.Form):
     definicao = forms.CharField(
         widget=forms.Textarea(attrs={"rows": 22, "style": "font-family:monospace"}),

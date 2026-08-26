@@ -1,0 +1,41 @@
+{% extends "admin/avaliacoes/base_gestao.html" %}
+{% block corpo %}
+{% if senhas %}
+<div style="background:var(--message-warning-bg);border:1px solid var(--border-color);padding:1rem;margin-bottom:1rem">
+  <strong>Senhas geradas — anote agora, não serão exibidas de novo:</strong>
+  <table style="margin-top:.5rem">
+    {% for nome, senha in senhas %}<tr><td><code>{{ nome }}</code></td>
+      <td><code>{{ senha }}</code></td></tr>{% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<p class="dica">Visualizador tem acesso só-leitura à análise, à auditoria e às exportações
+desta pesquisa — nunca à gestão, nunca ao desbloqueio. Não precisa ser pesquisador nem
+avaliador: serve para um coautor ou orientador conferir os resultados sem conta de
+conduzir estudo nenhuma.</p>
+
+<h2>Conceder visualização</h2>
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  <p><input type="submit" value="Conceder" class="default"></p>
+</form>
+
+<h2>Já concedidos</h2>
+<table>
+  <tr><th>Usuário</th><th>Desde</th><th></th></tr>
+  {% for v in visualizadores %}
+  <tr>
+    <td>{{ v.usuario }}</td>
+    <td>{{ v.criado_em|date:"d/m/Y H:i" }}</td>
+    <td>
+      <form method="post" style="display:inline">{% csrf_token %}
+        <input type="hidden" name="acao" value="remover">
+        <input type="hidden" name="usuario" value="{{ v.usuario_id }}">
+        <button type="submit" class="button">Remover</button>
+      </form>
+    </td>
+  </tr>
+  {% empty %}<tr><td colspan="3">Nenhum.</td></tr>{% endfor %}
+</table>
+{% endblock %}

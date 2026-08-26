@@ -406,7 +406,10 @@ class TestesGarantiasDoProtocolo(BaseComPesquisa):
     def test_desbloqueio_exige_conclusoes_cegas(self):
         self.montar()
         self.assertFalse(self.pesquisa.pode_desbloquear())
+        from django.contrib.auth.models import Group
+
         usuario = get_user_model().objects.create_user("coord", password="s", is_staff=True)
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
         cliente = Client()
         cliente.login(username="coord", password="s")
 
@@ -674,7 +677,10 @@ class TestesGestaoPelaInterface(BaseComPesquisa):
         for indice, populacao in enumerate(self.populacoes):
             populacao.codigo = f"ZZ{indice}"
             populacao.save()
+        from django.contrib.auth.models import Group
+
         usuario = get_user_model().objects.create_user("coord2", password="s", is_staff=True)
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
         cliente = Client()
         cliente.login(username="coord2", password="s")
 
@@ -1832,7 +1838,10 @@ class TestesCicloAuditado(BaseComPesquisa):
             self.assertNotIn("semente", evento.dados,
                              f"o evento '{evento.tipo}' vazou a semente antes da hora")
 
+        from django.contrib.auth.models import Group
+
         usuario = get_user_model().objects.create_user("coord_rev", password="x", is_staff=True)
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
         cliente = Client()
         cliente.login(username="coord_rev", password="x")
         cliente.post(f"/p/{self.pesquisa.slug}/analise/desbloquear/",
@@ -1874,7 +1883,10 @@ class TestesRegrasDeAuditoria(BaseComPesquisa):
     """As regras precisam pegar o que se propõem a pegar."""
 
     def _staff(self, nome="aud"):
+        from django.contrib.auth.models import Group
+
         usuario = get_user_model().objects.create_user(nome, password="x", is_staff=True)
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
         cliente = Client()
         cliente.login(username=nome, password="x")
         return usuario, cliente
@@ -2015,7 +2027,10 @@ class TestesRelatorioDeAuditoria(BaseComPesquisa):
 
         self.montar()
         sortear_filas(self.pesquisa)
+        from django.contrib.auth.models import Group
+
         usuario = get_user_model().objects.create_user("aud_tela", password="x", is_staff=True)
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
         cliente = Client()
         cliente.login(username="aud_tela", password="x")
 
@@ -2982,3 +2997,181 @@ class TestesPosseEVisualizacao(BaseComPesquisa):
         json.dump(config, arquivo)
         arquivo.close()
         return arquivo.name
+
+
+class TestesIsolamentoEntrePesquisadores(BaseComPesquisa):
+    """O ponto central desta sessão: A não vê nem alcança a pesquisa de B."""
+
+    def _pesquisador(self, nome):
+        from django.contrib.auth.models import Group
+
+        usuario = get_user_model().objects.create_user(nome, password="x", is_staff=True)
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
+        cliente = Client()
+        cliente.login(username=nome, password="x")
+        return usuario, cliente
+
+    def setUp(self):
+        from .models import Rotulo
+
+        self.montar()
+        self.dono_a, self.cliente_a = self._pesquisador("dono_a")
+        self.dono_b, self.cliente_b = self._pesquisador("dono_b")
+        self.pesquisa.dono = self.dono_a
+        self.pesquisa.save(update_fields=["dono"])
+        # montar() não cria rótulo algum — precisa de um explícito para testar
+        # o escopo do RotuloAdmin.
+        Rotulo.objects.create(pesquisa=self.pesquisa, codigo="alucinacao", nome="Alucinação")
+
+    def test_b_nao_ve_a_pesquisa_de_a_na_listagem(self):
+        corpo = self.cliente_b.get("/admin/avaliacoes/pesquisa/").content.decode()
+        self.assertNotIn(self.pesquisa.nome, corpo)
+        corpo_a = self.cliente_a.get("/admin/avaliacoes/pesquisa/").content.decode()
+        self.assertIn(self.pesquisa.nome, corpo_a)
+
+    def test_b_nao_alcanca_as_telas_proprias_da_pesquisa_de_a(self):
+        for url in (
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/painel/",
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/avaliadores/",
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/previa/",
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/itens-ouro/",
+        ):
+            self.assertEqual(self.cliente_b.get(url).status_code, 404, url)
+            self.assertEqual(self.cliente_a.get(url).status_code, 200, url)
+
+        # O changeform padrão do Django não levanta 404 para objeto fora do
+        # queryset escopado — ele redireciona para a changelist com um aviso
+        # de "não encontrado" (comportamento do próprio ModelAdmin). O que
+        # importa conferir é que B não vê os dados da pesquisa de A por essa
+        # via, não o código de status exato.
+        url_change = f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/change/"
+        resposta_b = self.cliente_b.get(url_change, follow=True)
+        self.assertNotIn(self.pesquisa.nome.encode(), resposta_b.content)
+        self.assertEqual(self.cliente_a.get(url_change).status_code, 200)
+
+    def test_b_nao_alcanca_analise_nem_auditoria_de_a(self):
+        for url in (
+            f"/p/{self.pesquisa.slug}/analise/",
+            f"/p/{self.pesquisa.slug}/auditoria/",
+            f"/p/{self.pesquisa.slug}/analise/exportar/",
+        ):
+            self.assertEqual(self.cliente_b.get(url).status_code, 404, url)
+            self.assertEqual(self.cliente_a.get(url).status_code, 200, url)
+
+    def test_b_nao_ve_pergunta_rotulo_item_participacao_de_a(self):
+        # Cada changelist mostra uma identificação diferente na coluna
+        # principal — pesquisa.nome só aparece literalmente onde "pesquisa"
+        # é uma das colunas (Participacao); os demais mostram outra coisa.
+        item = self.populacoes[0].itens.first()
+        casos = [
+            ("/admin/avaliacoes/pergunta/", self.pergunta.texto),
+            ("/admin/avaliacoes/rotulo/", "Alucinação"),
+            ("/admin/avaliacoes/item/", item.chave_externa),
+            ("/admin/avaliacoes/participacao/", self.pesquisa.nome),
+        ]
+        for url, identificacao in casos:
+            corpo_b = self.cliente_b.get(url).content.decode()
+            self.assertNotIn(identificacao, corpo_b, url)
+            corpo_a = self.cliente_a.get(url).content.decode()
+            self.assertIn(identificacao, corpo_a, url)
+
+    def test_ambos_veem_uma_pesquisa_orfa_preexistente(self):
+        from .models import Pesquisa
+
+        orfa = Pesquisa.objects.create(nome="Órfã preexistente", slug="orfa-preexistente",
+                                       estado=Pesquisa.Estado.COLETA)
+        for cliente in (self.cliente_a, self.cliente_b):
+            corpo = cliente.get("/admin/avaliacoes/pesquisa/").content.decode()
+            self.assertIn(orfa.nome, corpo)
+            resposta = cliente.get(f"/admin/avaliacoes/pesquisa/{orfa.pk}/painel/")
+            self.assertEqual(resposta.status_code, 200)
+
+    def test_b_nao_continua_o_rascunho_de_a(self):
+        from .models import RascunhoPesquisa
+
+        rascunho = RascunhoPesquisa.objects.create(nome="Rascunho de A", criado_por=self.dono_a)
+        resposta = self.cliente_b.get(f"/admin/avaliacoes/pesquisa/assistente/{rascunho.pk}/roteiro/")
+        self.assertEqual(resposta.status_code, 404)
+        resposta_a = self.cliente_a.get(f"/admin/avaliacoes/pesquisa/assistente/{rascunho.pk}/roteiro/")
+        self.assertNotEqual(resposta_a.status_code, 404)
+
+
+class TestesVisualizador(BaseComPesquisa):
+    """O papel novo: leitura sem is_staff, nunca gestão."""
+
+    def test_usuario_comum_sem_concessao_recebe_404(self):
+        self.montar()
+        comum = get_user_model().objects.create_user("comum", password="x")
+        cliente = Client()
+        cliente.login(username="comum", password="x")
+        self.assertEqual(cliente.get(f"/p/{self.pesquisa.slug}/analise/").status_code, 404)
+
+    def test_visualizador_concedido_ve_analise_auditoria_e_exportacoes(self):
+        from .servicos import registrar_visualizador
+
+        self.montar()
+        visualizador = get_user_model().objects.create_user("vis", password="x")
+        self.assertFalse(visualizador.is_staff)
+        registrar_visualizador(self.pesquisa, visualizador)
+
+        cliente = Client()
+        cliente.login(username="vis", password="x")
+        for url in (
+            f"/p/{self.pesquisa.slug}/analise/",
+            f"/p/{self.pesquisa.slug}/auditoria/",
+            f"/p/{self.pesquisa.slug}/analise/exportar/",
+            f"/p/{self.pesquisa.slug}/analise/script/",
+            f"/p/{self.pesquisa.slug}/auditoria/json/",
+            f"/p/{self.pesquisa.slug}/auditoria/llm/",
+        ):
+            self.assertEqual(cliente.get(url).status_code, 200, url)
+
+    def test_visualizador_nunca_desbloqueia(self):
+        from .servicos import registrar_visualizador
+
+        self.montar()
+        visualizador = get_user_model().objects.create_user("vis2", password="x")
+        registrar_visualizador(self.pesquisa, visualizador)
+        cliente = Client()
+        cliente.login(username="vis2", password="x")
+
+        resposta = cliente.post(f"/p/{self.pesquisa.slug}/analise/desbloquear/",
+                                {"conclusoes_cegas": "Tentativa de visualizador."})
+        self.assertEqual(resposta.status_code, 404)
+        self.pesquisa.refresh_from_db()
+        self.assertIsNone(self.pesquisa.desbloqueada_em)
+
+    def test_visualizador_aparece_no_painel_apos_login(self):
+        from .servicos import registrar_visualizador
+
+        self.montar()
+        visualizador = get_user_model().objects.create_user("vis3", password="x")
+        registrar_visualizador(self.pesquisa, visualizador)
+        cliente = Client()
+        cliente.login(username="vis3", password="x")
+
+        corpo = cliente.get("/").content.decode()
+        self.assertIn(self.pesquisa.nome, corpo)
+        self.assertIn(f"/p/{self.pesquisa.slug}/analise/", corpo)
+
+    def test_conceder_visualizador_pela_interface_cria_conta_com_senha(self):
+        from django.contrib.auth.models import Group
+
+        self.montar()
+        pesquisador = get_user_model().objects.create_user("gestor", password="x", is_staff=True)
+        pesquisador.groups.add(Group.objects.get(name="Pesquisador"))
+        cliente = Client()
+        cliente.login(username="gestor", password="x")
+
+        resposta = cliente.post(
+            f"/admin/avaliacoes/pesquisa/{self.pesquisa.pk}/visualizadores/",
+            {"usuarios": "novo_visualizador"})
+        self.assertEqual(resposta.status_code, 200)
+
+        from .models import Visualizador
+
+        criado = get_user_model().objects.get(username="novo_visualizador")
+        self.assertTrue(Visualizador.objects.filter(pesquisa=self.pesquisa, usuario=criado).exists())
+        self.assertFalse(criado.is_staff)
+        self.assertIn("visualizador_adicionado",
+                      list(self.pesquisa.eventos.values_list("tipo", flat=True)))

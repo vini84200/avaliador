@@ -212,6 +212,7 @@
   <a class="button" href="{% url 'admin:avaliacoes_item_changelist' %}?populacao__pesquisa__id__exact={{ pesquisa.pk }}">Itens</a>
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_itens_ouro' pesquisa.pk %}">Curar itens-ouro</a>
   <a class="button" href="{% url 'admin:avaliacoes_pesquisa_avaliadores' pesquisa.pk %}">Avaliadores</a>
+  <a class="button" href="{% url 'admin:avaliacoes_pesquisa_visualizadores' pesquisa.pk %}">Visualizadores</a>
   <a class="button" href="{% url 'analise' pesquisa.slug %}">Análise</a>
 </p>
 
