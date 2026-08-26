@@ -1,0 +1,35 @@
+# Modelo de override para publicar a plataforma atrás de um Traefik já
+# existente no host, via rede docker externa compartilhada.
+#
+# Copie para compose.override.yaml (não versionado — é específico da máquina)
+# e ajuste: o nome da rede externa do seu Traefik, o host, o entrypoint e o
+# certresolver configurados nele. `docker compose up` funde este arquivo com
+# `compose.yaml` automaticamente, sem precisar de `-f`.
+
+networks:
+  net:
+    external: true  # troque "net" pelo nome real da rede do seu Traefik
+
+services:
+  web:
+    # Sem isto o Django rejeita as requisições que chegam pelo Traefik com
+    # 400 (DisallowedHost) ou falha no CSRF — ele valida Host e Origin contra
+    # o que veio de `DJANGO_ALLOWED_HOSTS`/`DJANGO_CSRF_ORIGINS`, e o domínio
+    # do Traefik não é o mesmo que já vinha do compose.yaml base.
+    environment:
+      DJANGO_ALLOWED_HOSTS: "localhost,127.0.0.1,0.0.0.0,avaliador.exemplo.com"
+      DJANGO_CSRF_ORIGINS: "http://localhost:8001,https://avaliador.exemplo.com"
+    networks:
+      # "default" precisa continuar na lista: é onde está o `db`. Uma lista de
+      # redes no override SUBSTITUI a da base, não soma — omitir "default"
+      # aqui cortaria a conexão com o banco.
+      - default
+      - net
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: "net"
+      traefik.http.routers.avaliador.rule: "Host(`avaliador.exemplo.com`)"
+      traefik.http.routers.avaliador.entrypoints: "websecure"
+      traefik.http.routers.avaliador.tls: "true"
+      traefik.http.routers.avaliador.tls.certresolver: "myresolver"
+      traefik.http.services.avaliador.loadbalancer.server.port: "8000"

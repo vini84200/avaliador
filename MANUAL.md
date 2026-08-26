@@ -73,6 +73,20 @@ DJANGO_CSRF_ORIGINS=https://seu.dominio
 Para dados de entrada, monte o diretório como somente-leitura no `compose.yaml`
 — a plataforma importa, nunca altera a fonte.
 
+### Publicar atrás de um Traefik já existente
+
+Se o host já roda um Traefik noutra stack, `compose.override.example.yaml` é o
+modelo para publicar a plataforma nele em vez de expor a porta diretamente.
+Copie para `compose.override.yaml` (não versionado — é específico da máquina:
+domínio e rede do seu Traefik) e ajuste host, rede externa e certresolver.
+
+`docker compose up` funde os dois arquivos automaticamente, sem precisar de
+`-f`. Dois pontos que o modelo já resolve e que são fáceis de errar à mão:
+uma lista de redes no override *substitui* a da base em vez de somar — omitir
+`default` ali cortaria a conexão com o `db` —, e sem `DJANGO_ALLOWED_HOSTS` /
+`DJANGO_CSRF_ORIGINS` incluindo o novo domínio o Django rejeita as requisições
+que chegam pelo Traefik.
+
 ---
 
 ## 3. Papéis de acesso

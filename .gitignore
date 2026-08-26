@@ -26,3 +26,8 @@ media/
 # que a versão da ferramenta seja reprodutível.
 node_modules/
 .vscode/settings.json
+
+# Override do compose é específico da máquina (rede e domínio do Traefik
+# local, por exemplo) — nunca genérico o bastante para versionar.
+# compose.override.example.yaml, esse sim, é o modelo versionado.
+compose.override.yaml
