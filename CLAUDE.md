@@ -246,6 +246,13 @@ not implementation details to refactor away:
   anyone with write access can rewrite an event and recompute the chain. What
   makes it proof is the external anchor (OpenTimestamps). Say so in any
   user-facing text; the LLM report already does. Never claim more.
+- **Anchoring never appends an event to the chain it anchors.** `ancorar()`
+  only writes an `AncoraAuditoria` row (with its own `ator`, blank when the
+  automatic service triggered it). If it also registered a chain event, the tip
+  would move to that unanchored event, so the next automatic run would anchor
+  *that*, appending another event, forever — a dormant study would accumulate
+  one anchoring event per interval indefinitely. Never add a `registrar(...)`
+  call inside `ancorar()`.
 - **Anchoring is automatic, and it must never block a request.** The `ancoragem`
   compose service runs `manage.py ancoragem_automatica` in a loop (default
   every 1800s, `AUDITORIA_INTERVALO_ANCORAGEM`), anchoring every study with

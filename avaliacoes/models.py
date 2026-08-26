@@ -609,6 +609,11 @@ class AncoraAuditoria(models.Model):
                   "junto do registro.")
     estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDENTE)
     detalhe = models.CharField(max_length=300, blank=True)
+    ator = models.CharField(
+        max_length=150, blank=True,
+        help_text="Quem pediu esta ancoragem pelo painel. Vazio quando foi o serviço "
+                  "automático — que é o caso comum, e não precisa de um humano por trás.",
+    )
 
     class Meta:
         verbose_name = "âncora de auditoria"

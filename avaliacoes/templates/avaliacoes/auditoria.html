@@ -52,6 +52,7 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
       <div style="font-size:.9rem;margin-bottom:.5rem">
         <span class="pill {% if ancora.estado == 'confirmada' %}pill-ok{% elif ancora.estado == 'falhou' %}pill-falta{% else %}pill-atencao{% endif %}">{{ ancora.get_estado_display|lower }}</span>
         até o evento #{{ ancora.sequencia_ancorada }}, em {{ ancora.momento|date:"d/m/Y H:i" }}
+        {% if ancora.ator %}· pedida por {{ ancora.ator }}{% else %}· automática{% endif %}
         <div class="sub"><code style="word-break:break-all">{{ ancora.hash_ancorado }}</code></div>
         {% if ancora.detalhe %}<div class="sub">{{ ancora.detalhe }}</div>{% endif %}
       </div>

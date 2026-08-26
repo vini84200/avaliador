@@ -2125,6 +2125,79 @@ class TestesAncoragem(BaseComPesquisa):
         # E a cadeia continua íntegra: ancorar não mexe nos eventos.
         self.assertTrue(auditoria.verificar_cadeia(self.pesquisa)["integra"])
 
+    def test_ancorar_com_sucesso_nao_acrescenta_evento_na_cadeia(self):
+        """Se ancorar virasse um evento, a ponta se moveria para ele — e esse
+        evento ficaria desancorado, levando a próxima rodada a ancorá-lo e criar
+        outro evento, indefinidamente. Um estudo parado acumularia um evento de
+        ancoragem a cada rodada automática, para sempre, sem nada de real ter
+        acontecido. `AncoraAuditoria` é o registro; a cadeia não precisa saber."""
+        from unittest.mock import patch
+
+        from . import auditoria
+        from .models import AncoraAuditoria
+
+        self.montar()
+        auditoria.registrar(self.pesquisa, "coleta_aberta")
+        antes = self.pesquisa.eventos.count()
+        ponta_antes = auditoria.ponta(self.pesquisa)
+
+        with patch.object(auditoria, "_carimbar", return_value=b"prova-fake"):
+            resultado = auditoria.ancorar(self.pesquisa)
+
+        self.assertEqual(resultado[0][0], "sucesso")
+        self.assertEqual(self.pesquisa.eventos.count(), antes,
+                         "ancorar criou um evento — a ponta se moveria e nunca ficaria ancorada")
+        self.assertEqual(auditoria.ponta(self.pesquisa), ponta_antes,
+                         "a ponta da cadeia mudou só por ter sido ancorada")
+        self.assertEqual(AncoraAuditoria.objects.get(pesquisa=self.pesquisa).hash_ancorado,
+                         ponta_antes)
+
+    def test_ancorar_duas_vezes_seguidas_ancora_uma_so_vez(self):
+        """Regressão do ciclo: sem eventos novos entre as chamadas, ancorar de
+        novo não pode criar uma segunda âncora — é exatamente o laço que faria
+        um estudo parado acumular âncoras (e, antes da correção, eventos) para
+        sempre a cada rodada do serviço automático."""
+        from unittest.mock import patch
+
+        from . import auditoria
+        from .models import AncoraAuditoria
+
+        self.montar()
+        auditoria.registrar(self.pesquisa, "coleta_aberta")
+
+        with patch.object(auditoria, "_carimbar", return_value=b"prova-fake"):
+            primeira = auditoria.ancorar(self.pesquisa)
+            segunda = auditoria.ancorar(self.pesquisa)
+
+        self.assertEqual(primeira[0][0], "sucesso")
+        self.assertEqual(segunda[0][0], "aviso")
+        self.assertIn("já está ancorada", segunda[0][1])
+        self.assertEqual(AncoraAuditoria.objects.filter(pesquisa=self.pesquisa).count(), 1)
+
+    def test_ancora_registra_quem_pediu_pelo_painel_e_a_automatica_fica_em_branco(self):
+        from unittest.mock import patch
+
+        from . import auditoria
+        from .models import AncoraAuditoria
+
+        self.montar(n_avaliadores=1)
+        auditoria.registrar(self.pesquisa, "coleta_aberta")
+        usuario = self.participacoes[0].avaliador
+
+        with patch.object(auditoria, "_carimbar", return_value=b"prova-fake"):
+            auditoria.ancorar(self.pesquisa, usuario=usuario)
+
+        ancora = AncoraAuditoria.objects.get(pesquisa=self.pesquisa)
+        self.assertEqual(ancora.ator, usuario.get_username())
+
+        # A âncora seguinte (outra pesquisa, para não colidir com "já ancorada")
+        # pedida pelo serviço automático — sem usuário — fica em branco.
+        outra = Pesquisa.objects.create(nome="Outra", slug="outra-ator")
+        auditoria.registrar(outra, "coleta_aberta")
+        with patch.object(auditoria, "_carimbar", return_value=b"prova-fake"):
+            auditoria.ancorar(outra)
+        self.assertEqual(AncoraAuditoria.objects.get(pesquisa=outra).ator, "")
+
     def test_cadeia_vazia_nao_tem_o_que_ancorar(self):
         from . import auditoria
 

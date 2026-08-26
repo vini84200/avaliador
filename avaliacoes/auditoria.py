@@ -624,6 +624,14 @@ def ancorar(pesquisa, usuario=None, calendarios=CALENDARIOS, tempo_limite=15):
 
     Falhar aqui nunca pode interromper um estudo: sem rede, a mensagem diz o
     que ficou por fazer e a âncora manual continua disponível.
+
+    O fato de ter ancorado NÃO vira um evento na própria cadeia. Se virasse, a
+    ponta se moveria para esse novo evento — que por sua vez estaria
+    desancorado, levando a próxima rodada automática a ancorá-lo e gerar outro
+    evento de ancoragem, indefinidamente: um estudo parado acumularia um
+    "cadeia_ancorada" a cada rodada, para sempre, sem que nada de real tivesse
+    acontecido. `AncoraAuditoria` já é o registro completo do que foi ancorado,
+    quando e com que prova — não precisa duplicar isso dentro do que protege.
     """
     from .models import AncoraAuditoria, EventoAuditoria
 
@@ -637,8 +645,13 @@ def ancorar(pesquisa, usuario=None, calendarios=CALENDARIOS, tempo_limite=15):
     if ja:
         return [("aviso", f"A ponta atual já está ancorada (âncora de {ja.momento:%d/%m/%Y}).")]
 
+    ator = ""
+    if usuario is not None and getattr(usuario, "is_authenticated", False):
+        ator = usuario.get_username()
+
     ancora = AncoraAuditoria(
-        pesquisa=pesquisa, sequencia_ancorada=ultimo.sequencia, hash_ancorado=ultimo.hash)
+        pesquisa=pesquisa, sequencia_ancorada=ultimo.sequencia, hash_ancorado=ultimo.hash,
+        ator=ator)
     try:
         ancora.prova = _carimbar(ultimo.hash, calendarios, tempo_limite)
         ancora.estado = AncoraAuditoria.Estado.PENDENTE
@@ -653,9 +666,6 @@ def ancorar(pesquisa, usuario=None, calendarios=CALENDARIOS, tempo_limite=15):
                  f"anote o hash da ponta ({ultimo.hash[:16]}…) fora da plataforma e tente "
                  f"o carimbo depois.")]
 
-    registrar(pesquisa, "cadeia_ancorada", {
-        "sequencia": ultimo.sequencia, "hash": ultimo.hash, "servico": "opentimestamps",
-    }, usuario)
     return [("sucesso",
              f"Ponta da cadeia carimbada até o evento #{ultimo.sequencia}. A prova fica "
              f"pendente até a confirmação no Bitcoin — o serviço de ancoragem confere isso "
