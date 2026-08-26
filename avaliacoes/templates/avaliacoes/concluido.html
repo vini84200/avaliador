@@ -2,6 +2,8 @@
 {% block titulo %}Concluído{% endblock %}
 {% block conteudo %}
 <h1>Fila concluída</h1>
-<p class="sub">Você avaliou todos os itens desta pesquisa. Obrigado pela participação.</p>
-<a class="botao" href="{% url 'painel' %}">Voltar ao painel</a>
+<div class="carta">
+  <p class="sub" style="margin-bottom:1rem">Você avaliou todos os itens desta pesquisa. Obrigado pela participação.</p>
+  <a class="botao" href="{% url 'painel' %}">Voltar ao painel</a>
+</div>
 {% endblock %}

@@ -2,12 +2,6 @@
 {% block titulo %}Painel{% endblock %}
 
 {% block estilo %}
-.selo{font-size:.72rem;font-weight:600;padding:.15rem .5rem;border-radius:99px;
- text-transform:uppercase;letter-spacing:.04em;margin-left:.5rem}
-.s-bloqueada{color:var(--alerta);background:var(--alerta-fraco)}
-.s-encerrada,.s-concluida{color:var(--tinta2);background:var(--borda)}
-.s-calibracao{color:var(--acento);background:var(--acento-fraco)}
-.s-neutro{color:var(--tinta2);background:var(--borda)}
 .bloqueio{background:var(--alerta-fraco);border:1px solid var(--alerta);border-radius:8px;
  padding:.7rem .9rem;margin:.7rem 0 0;font-size:.9rem}
 {% endblock %}
@@ -19,10 +13,10 @@
 {% for linha in linhas %}
 <div class="carta">
   <strong>{{ linha.participacao.pesquisa.nome }}</strong>
-  {% if linha.e_calibracao %}<span class="selo s-calibracao">calibração</span>{% endif %}
-  {% if linha.situacao == "bloqueada" %}<span class="selo s-bloqueada">aguardando</span>
-  {% elif linha.situacao == "encerrada" %}<span class="selo s-encerrada">encerrada</span>
-  {% elif linha.situacao == "concluida" %}<span class="selo s-concluida">concluída</span>{% endif %}
+  {% if linha.e_calibracao %}<span class="selo selo-ok">calibração</span>{% endif %}
+  {% if linha.situacao == "bloqueada" %}<span class="selo selo-atencao">aguardando</span>
+  {% elif linha.situacao == "encerrada" %}<span class="selo selo-neutro">encerrada</span>
+  {% elif linha.situacao == "concluida" %}<span class="selo selo-neutro">concluída</span>{% endif %}
 
   {% if linha.participacao.pesquisa.descricao %}
     <p class="sub" style="margin:.3rem 0 .6rem">{{ linha.participacao.pesquisa.descricao }}</p>
@@ -71,7 +65,7 @@
 {% for p in pesquisas %}
 <div class="carta">
   <strong>{{ p.nome }}</strong> — {{ p.get_estado_display }}
-  {% if p.cega %}<span class="selo s-bloqueada">cega</span>{% endif %}
+  {% if p.cega %}<span class="selo selo-atencao">cega</span>{% endif %}
   <p style="margin:.75rem 0 0"><a href="{% url 'analise' p.slug %}">Ver análise</a></p>
 </div>
 {% empty %}
@@ -84,7 +78,7 @@
 {% for p in pesquisas_visualizaveis %}
 <div class="carta">
   <strong>{{ p.nome }}</strong> — {{ p.get_estado_display }}
-  <span class="selo s-neutro">visualizador</span>
+  <span class="selo selo-neutro">visualizador</span>
   <p style="margin:.75rem 0 0"><a href="{% url 'analise' p.slug %}">Ver análise</a>
     · <a href="{% url 'auditoria' p.slug %}">Auditoria</a></p>
 </div>

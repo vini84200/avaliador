@@ -5,7 +5,6 @@
 .grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1rem}
 .metrica .rot{font-size:.72rem;text-transform:uppercase;letter-spacing:.05em;color:var(--tinta2)}
 .metrica .val{font:600 1.3rem/1.2 inherit;font-variant-numeric:tabular-nums}
-.sig{font-weight:600;color:var(--acento)}
 .nsig{color:var(--tinta2)}
 {% endblock %}
 
@@ -103,7 +102,7 @@ misto do script, rodado sobre o CSV.</p>
           <td>{{ par.rotulo }}</td>
           <td>{{ par.teste.n_a }} / {{ par.teste.n_b }}</td>
           <td>{% if par.p %}{{ par.p }}{% else %}—{% endif %}</td>
-          <td class="{% if par.p_ajustado and par.p_ajustado < 0.05 %}sig{% else %}nsig{% endif %}">
+          <td class="{% if par.p_ajustado and par.p_ajustado < 0.05 %}certo{% else %}nsig{% endif %}">
             {% if par.p_ajustado %}{{ par.p_ajustado }}{% else %}—{% endif %}</td>
           <td>{{ par.delta|default:"—" }}{% if par.delta_ic %}
               <span class="sub">[{{ par.delta_ic.0 }}, {{ par.delta_ic.1 }}]</span>{% endif %}</td>

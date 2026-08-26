@@ -1,12 +1,7 @@
 {% extends "avaliacoes/base.html" %}
 {% block titulo %}Auditoria{% endblock %}
 {% block estilo %}
-  .pill{display:inline-block;padding:.1rem .55rem;border-radius:999px;font-size:.75rem;
-        font-weight:700;letter-spacing:.03em;border:1px solid transparent;white-space:nowrap}
-  .pill-ok{color:var(--acento);border-color:var(--acento);background:var(--acento-fraco)}
-  .pill-falta{color:var(--erro);border-color:var(--erro)}
-  .pill-atencao{color:var(--alerta);border-color:var(--alerta);background:var(--alerta-fraco)}
-  .pill-neutra{color:var(--tinta2);border-color:var(--borda)}
+  .selo{margin-left:0}
   .regra{display:flex;gap:.7rem;align-items:baseline;padding:.5rem 0;
          border-bottom:1px solid var(--borda)}
   .regra:last-child{border-bottom:0}
@@ -28,8 +23,8 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
 <h2>Integridade</h2>
 <div class="carta">
   {% if cadeia.integra %}
-    <p style="margin:0 0 .4rem"><span class="pill pill-ok">cadeia íntegra</span>
-      <span class="pill pill-neutra">{{ cadeia.eventos }} evento(s)</span></p>
+    <p style="margin:0 0 .4rem"><span class="selo selo-ok">cadeia íntegra</span>
+      <span class="selo selo-neutro">{{ cadeia.eventos }} evento(s)</span></p>
     {% if cadeia.ponta %}
       <p style="margin:0 0 .4rem;font-size:.9rem">Hash da ponta:
         <code style="word-break:break-all">{{ cadeia.ponta }}</code></p>
@@ -39,7 +34,7 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
       pode reescrever um evento e recalcular tudo, e nada aqui detectaria.</p>
     {% endif %}
   {% else %}
-    <p style="margin:0 0 .4rem"><span class="pill pill-falta">cadeia quebrada</span>
+    <p style="margin:0 0 .4rem"><span class="selo selo-erro">cadeia quebrada</span>
       no elo {{ cadeia.sequencia_do_problema }}.</p>
     <p style="margin:0">{{ cadeia.problema }}</p>
   {% endif %}
@@ -50,7 +45,7 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
   {% if ancoras %}
     {% for ancora in ancoras %}
       <div style="font-size:.9rem;margin-bottom:.5rem">
-        <span class="pill {% if ancora.estado == 'confirmada' %}pill-ok{% elif ancora.estado == 'falhou' %}pill-falta{% else %}pill-atencao{% endif %}">{{ ancora.get_estado_display|lower }}</span>
+        <span class="selo {% if ancora.estado == 'confirmada' %}selo-ok{% elif ancora.estado == 'falhou' %}selo-erro{% else %}selo-atencao{% endif %}">{{ ancora.get_estado_display|lower }}</span>
         até o evento #{{ ancora.sequencia_ancorada }}, em {{ ancora.momento|date:"d/m/Y H:i" }}
         {% if ancora.ator %}· pedida por {{ ancora.ator }}{% else %}· automática{% endif %}
         <div class="sub"><code style="word-break:break-all">{{ ancora.hash_ancorado }}</code></div>
@@ -61,7 +56,7 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
     calendário responde na hora, mas a atestação no Bitcoin só existe algumas horas depois.
     Rode <code>atualizar_ancoras</code> para promovê-las.</p>
   {% else %}
-    <p style="margin:0"><span class="pill pill-falta">sem âncora</span></p>
+    <p style="margin:0"><span class="selo selo-erro">sem âncora</span></p>
     <p style="margin:.4rem 0 0" class="sub">Sem ela, este registro é de boa-fé,
     não prova de integridade — rode <code>ancorar_auditoria {{ pesquisa.slug }}</code>.</p>
   {% endif %}
@@ -73,12 +68,12 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
     <p style="margin:0" class="sub">Sorteada antes da auditoria existir — não há compromisso
     a conferir, e nenhuma garantia retroativa é reivindicada.</p>
   {% elif pesquisa.semente_selada %}
-    <p style="margin:0 0 .4rem"><span class="pill pill-ok">selada</span> Compromisso:
+    <p style="margin:0 0 .4rem"><span class="selo selo-ok">selada</span> Compromisso:
       <code style="word-break:break-all">{{ pesquisa.semente_compromisso }}</code></p>
     <p class="sub" style="margin:0">Será revelada no desbloqueio. O compromisso impede que a
     semente seja trocada — não sortear, olhar o resultado e sortear de novo até agradar.</p>
   {% else %}
-    <p style="margin:0 0 .4rem"><span class="pill pill-neutra">revelada</span>
+    <p style="margin:0 0 .4rem"><span class="selo selo-neutro">revelada</span>
       em {{ pesquisa.semente_revelada_em }}.
       Semente <code>{{ pesquisa.semente }}</code>, sal <code>{{ pesquisa.semente_sal }}</code>.</p>
     <p class="sub" style="margin:0">Qualquer um pode recomputar o hash e conferir contra o
@@ -89,13 +84,13 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
 <h2>Verificações automáticas</h2>
 <div class="carta">
   <div class="resumo-regras">
-    <span class="pill {% if resumo.tudo_certo %}pill-ok{% else %}pill-falta{% endif %}">{{ resumo.falhas }} falha(s)</span>
-    {% if resumo.graves %}<span class="pill pill-falta">{{ resumo.graves }} grave(s)</span>{% endif %}
-    <span class="pill pill-neutra">{{ resumo.aplicaveis }} de {{ resumo.total }} aplicáveis</span>
+    <span class="selo {% if resumo.tudo_certo %}selo-ok{% else %}selo-erro{% endif %}">{{ resumo.falhas }} falha(s)</span>
+    {% if resumo.graves %}<span class="selo selo-erro">{{ resumo.graves }} grave(s)</span>{% endif %}
+    <span class="selo selo-neutro">{{ resumo.aplicaveis }} de {{ resumo.total }} aplicáveis</span>
   </div>
   {% for regra in regras %}
     <div class="regra">
-      <span class="pill {% if not regra.aplicavel %}pill-neutra{% elif regra.ok %}pill-ok{% elif regra.gravidade == 'grave' %}pill-falta{% else %}pill-atencao{% endif %}">{% if not regra.aplicavel %}n/a{% elif regra.ok %}ok{% else %}falha{% endif %}</span>
+      <span class="selo {% if not regra.aplicavel %}selo-neutro{% elif regra.ok %}selo-ok{% elif regra.gravidade == 'grave' %}selo-erro{% else %}selo-atencao{% endif %}">{% if not regra.aplicavel %}n/a{% elif regra.ok %}ok{% else %}falha{% endif %}</span>
       <div class="corpo" style="font-size:.9rem">
         <strong>{{ regra.codigo }}</strong> {{ regra.enunciado }}
         <div class="sub">{{ regra.detalhe }}</div>
@@ -104,7 +99,7 @@ anterior, então alterar um registro antigo invalida todos os posteriores.</p>
         {% endif %}
       </div>
       {% if regra.aplicavel and not regra.ok %}
-        <span class="pill pill-neutra">{{ regra.gravidade }}</span>
+        <span class="selo selo-neutro">{{ regra.gravidade }}</span>
       {% endif %}
     </div>
   {% endfor %}
