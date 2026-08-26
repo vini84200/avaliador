@@ -278,7 +278,7 @@ def revisao(request, pk, admin_site):
 
     if request.method == "POST":
         try:
-            pesquisa = _materializar(rascunho)
+            pesquisa = _materializar(rascunho, request.user)
         except ValueError as erro:
             messages.error(request, str(erro))
         else:
@@ -307,8 +307,13 @@ def revisao(request, pk, admin_site):
     })
 
 
-def _materializar(rascunho):
-    """Cria a pesquisa de verdade e importa os itens."""
+def _materializar(rascunho, usuario=None):
+    """Cria a pesquisa de verdade e importa os itens.
+
+    O dono vem do usuário logado nesta etapa, e cai para `rascunho.criado_por`
+    quando não informado — quem começou o rascunho é o dono natural se ninguém
+    mais específico for passado.
+    """
     parametros_salvos = rascunho.definicao.get("parametros") or {}
     definicao = {
         "nome": rascunho.nome,
@@ -324,7 +329,7 @@ def _materializar(rascunho):
             "itens_ouro_por_avaliador", "semente", "cega_dupla",
             "termo_consentimento", "checagem_cegamento") if c in parametros_salvos},
     }
-    pesquisa = criar_pesquisa_de_definicao(definicao)
+    pesquisa = criar_pesquisa_de_definicao(definicao, dono=usuario or rascunho.criado_por)
 
     por_nome = {p.nome: p for p in pesquisa.populacoes.all()}
     for origem in rascunho.populacoes.all():

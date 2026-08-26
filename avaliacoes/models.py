@@ -174,6 +174,15 @@ class Pesquisa(models.Model):
                   "protocolo quando ele for retravado.",
     )
 
+    dono = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name="pesquisas_como_dono",
+        help_text="Quem criou o estudo — só ele (e superusuários) o vê e gerencia. Vazio "
+                  "identifica uma pesquisa anterior a este controle, ou criada por linha de "
+                  "comando sem `--dono`: fica visível a qualquer pesquisador, para não "
+                  "esconder histórico por uma migração que ninguém pediu.",
+    )
+
     criada_em = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -427,6 +436,31 @@ class Participacao(models.Model):
         if participacao is None or participacao.concluida():
             return None
         return participacao
+
+
+class Visualizador(models.Model):
+    """Acesso só-leitura de um usuário a UMA pesquisa: análise, auditoria e
+    exportações — nunca gestão, nunca desbloqueio.
+
+    Não exige `is_staff`: é o que permite conceder a um coautor ou orientador,
+    sem conta de conduzir estudo nenhum, o direito de conferir os resultados e
+    o registro de auditoria de um estudo específico.
+    """
+
+    pesquisa = models.ForeignKey(Pesquisa, related_name="visualizadores", on_delete=models.CASCADE)
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, related_name="pesquisas_visualizaveis",
+        on_delete=models.CASCADE,
+    )
+    criado_em = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "visualizador"
+        verbose_name_plural = "visualizadores"
+        unique_together = [("pesquisa", "usuario")]
+
+    def __str__(self):
+        return f"{self.usuario} vê {self.pesquisa}"
 
 
 class Atribuicao(models.Model):

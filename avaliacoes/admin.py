@@ -433,7 +433,8 @@ class PesquisaAdmin(admin.ModelAdmin):
         formulario = DefinicaoPesquisaForm(request.POST or None)
         if request.method == "POST" and formulario.is_valid():
             try:
-                pesquisa = criar_pesquisa_de_definicao(formulario.cleaned_data["definicao"])
+                pesquisa = criar_pesquisa_de_definicao(
+                    formulario.cleaned_data["definicao"], dono=request.user)
             except ValueError as erro:
                 messages.error(request, str(erro))
             else:

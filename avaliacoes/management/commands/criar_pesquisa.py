@@ -36,12 +36,26 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("configuracao", help="arquivo JSON com a definição da pesquisa")
+        parser.add_argument(
+            "--dono", default=None,
+            help="usuário dono da pesquisa — só ele (e superusuários) a verá no admin. "
+                 "Sem esta opção, a pesquisa fica órfã e visível a qualquer pesquisador, "
+                 "como toda pesquisa criada antes deste controle existir.")
 
     @transaction.atomic
     def handle(self, *args, **opcoes):
         caminho = Path(opcoes["configuracao"])
         if not caminho.exists():
             raise CommandError(f"Não achei {caminho}")
+
+        dono = None
+        if opcoes["dono"]:
+            from django.contrib.auth import get_user_model
+
+            try:
+                dono = get_user_model().objects.get(username=opcoes["dono"])
+            except get_user_model().DoesNotExist:
+                raise CommandError(f"Usuário '{opcoes['dono']}' não existe.")
         try:
             config = json.loads(caminho.read_text(encoding="utf-8"))
         except json.JSONDecodeError as erro:
@@ -60,7 +74,7 @@ class Command(BaseCommand):
             raise CommandError('A configuração precisa de ao menos uma população em "populacoes".')
 
         try:
-            pesquisa = criar_pesquisa_de_definicao(config)
+            pesquisa = criar_pesquisa_de_definicao(config, dono=dono)
         except ValueError as erro:
             raise CommandError(str(erro))
 

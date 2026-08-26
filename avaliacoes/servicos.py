@@ -24,8 +24,12 @@ CAMPOS_DA_PESQUISA = (
 
 
 @transaction.atomic
-def criar_pesquisa_de_definicao(config):
-    """Cria pesquisa, roteiro e populações a partir de um dicionário."""
+def criar_pesquisa_de_definicao(config, dono=None):
+    """Cria pesquisa, roteiro e populações a partir de um dicionário.
+
+    `dono=None` deixa a pesquisa órfã — visível a qualquer pesquisador, o
+    mesmo tratamento dado a todo estudo criado antes deste controle existir.
+    """
     nome = config.get("nome")
     if not nome:
         raise ValueError('A definição precisa de "nome".')
@@ -38,7 +42,7 @@ def criar_pesquisa_de_definicao(config):
         raise ValueError("A definição precisa de ao menos uma população.")
 
     pesquisa = Pesquisa.objects.create(
-        nome=nome, slug=slug,
+        nome=nome, slug=slug, dono=dono,
         **{c: config[c] for c in CAMPOS_DA_PESQUISA if c in config},
     )
 
@@ -621,3 +625,71 @@ def registrar_consentimento(participacao, usuario=None):
             "termo_hash": participacao.consentimento_termo_hash,
         }, usuario)
     return participacao
+
+
+# ------------------------------------------------------------ acesso e posse
+#
+# Nenhuma permissão do Django é por objeto: o grupo "Pesquisador" dá poder
+# sobre o MODELO Pesquisa inteiro, não sobre uma linha específica. Os
+# predicados abaixo são a única fonte da regra "quem vê o quê" — usados tanto
+# pelo admin (queryset e telas próprias) quanto pelas views do avaliador/
+# análise, para que os dois caminhos não possam divergir.
+
+def eh_pesquisador(usuario):
+    """Superusuário, ou membro do grupo Pesquisador."""
+    if not usuario or not usuario.is_authenticated:
+        return False
+    return usuario.is_superuser or usuario.groups.filter(name="Pesquisador").exists()
+
+
+def pode_gerenciar(usuario, pesquisa):
+    """Pode criar/editar/sortear/abrir coleta etc. desta pesquisa específica.
+
+    Verdadeiro para o dono, para superusuário, e para QUALQUER pesquisador
+    quando a pesquisa é órfã (`dono=None`) — criada antes deste controle
+    existir, ou por linha de comando sem `--dono`. Esconder essas pesquisas de
+    quem hoje as gerencia seria uma migração de acesso que ninguém pediu.
+    """
+    if not eh_pesquisador(usuario):
+        return False
+    if usuario.is_superuser:
+        return True
+    return pesquisa.dono_id is None or pesquisa.dono_id == usuario.id
+
+
+def pode_visualizar(usuario, pesquisa):
+    """Pode ver análise, auditoria e exportações — não necessariamente gerenciar.
+
+    Todo mundo que `pode_gerenciar` também pode visualizar; além deles, quem
+    tem uma concessão explícita de `Visualizador` — que não precisa ser staff.
+    """
+    if pode_gerenciar(usuario, pesquisa):
+        return True
+    if not usuario or not usuario.is_authenticated:
+        return False
+    return pesquisa.visualizadores.filter(usuario_id=usuario.id).exists()
+
+
+def registrar_visualizador(pesquisa, usuario_visualizador, usuario=None):
+    """Concede acesso de visualização e leva a concessão para a cadeia."""
+    from .models import Visualizador
+
+    _, criado = Visualizador.objects.get_or_create(pesquisa=pesquisa, usuario=usuario_visualizador)
+    if criado:
+        auditoria.registrar(pesquisa, "visualizador_adicionado", {
+            "usuario": usuario_visualizador.get_username(),
+        }, usuario)
+    return criado
+
+
+def remover_visualizador(pesquisa, usuario_visualizador, usuario=None):
+    """Revoga o acesso de visualização e registra a revogação."""
+    from .models import Visualizador
+
+    apagados, _ = Visualizador.objects.filter(
+        pesquisa=pesquisa, usuario=usuario_visualizador).delete()
+    if apagados:
+        auditoria.registrar(pesquisa, "visualizador_removido", {
+            "usuario": usuario_visualizador.get_username(),
+        }, usuario)
+    return bool(apagados)

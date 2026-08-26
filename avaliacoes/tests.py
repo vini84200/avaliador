@@ -2860,3 +2860,125 @@ class TestesConcorrenciaDaCadeia(TransactionTestCase):
 
         self.assertEqual(EventoAuditoria.objects.filter(pesquisa=a).count(), n)
         self.assertEqual(EventoAuditoria.objects.filter(pesquisa=b).count(), n)
+
+
+class TestesPosseEVisualizacao(BaseComPesquisa):
+    """Os predicados são a única fonte de "quem vê o quê" — admin e views os
+    reusam, então testá-los aqui cobre a regra na origem."""
+
+    def _pesquisador(self, nome):
+        from django.contrib.auth.models import Group
+
+        usuario = get_user_model().objects.create_user(nome, password="x", is_staff=True)
+        usuario.groups.add(Group.objects.get(name="Pesquisador"))
+        return usuario
+
+    def test_pesquisa_orfa_e_gerenciavel_por_qualquer_pesquisador(self):
+        from .servicos import pode_gerenciar
+
+        self.montar()  # BaseComPesquisa cria direto pelo ORM: dono fica None
+        self.assertIsNone(self.pesquisa.dono)
+        a, b = self._pesquisador("pA"), self._pesquisador("pB")
+        self.assertTrue(pode_gerenciar(a, self.pesquisa))
+        self.assertTrue(pode_gerenciar(b, self.pesquisa))
+
+    def test_pesquisa_com_dono_e_exclusiva(self):
+        from .servicos import pode_gerenciar
+
+        self.montar()
+        dono = self._pesquisador("dona")
+        outro = self._pesquisador("outra")
+        self.pesquisa.dono = dono
+        self.pesquisa.save(update_fields=["dono"])
+
+        self.assertTrue(pode_gerenciar(dono, self.pesquisa))
+        self.assertFalse(pode_gerenciar(outro, self.pesquisa))
+
+    def test_superusuario_gerencia_qualquer_pesquisa(self):
+        from .servicos import pode_gerenciar
+
+        self.montar()
+        dono = self._pesquisador("dona2")
+        self.pesquisa.dono = dono
+        self.pesquisa.save(update_fields=["dono"])
+        superusuario = get_user_model().objects.create_superuser("raiz", password="x")
+        self.assertTrue(pode_gerenciar(superusuario, self.pesquisa))
+
+    def test_avaliador_comum_nao_gerencia_nada(self):
+        from .servicos import pode_gerenciar
+
+        self.montar(n_avaliadores=1)
+        avaliador = self.participacoes[0].avaliador
+        self.assertFalse(pode_gerenciar(avaliador, self.pesquisa))
+
+    def test_visualizador_ve_mas_nao_gerencia(self):
+        from .models import Visualizador
+        from .servicos import pode_gerenciar, pode_visualizar
+
+        self.montar()
+        dono = self._pesquisador("dona3")
+        self.pesquisa.dono = dono
+        self.pesquisa.save(update_fields=["dono"])
+
+        # Um usuário comum, sem ser staff nem pesquisador — o ponto central
+        # do papel: acesso de leitura sem precisar de conta de gestão.
+        visualizador = get_user_model().objects.create_user("vis", password="x")
+        self.assertFalse(pode_visualizar(visualizador, self.pesquisa))
+
+        from .servicos import registrar_visualizador
+        criado = registrar_visualizador(self.pesquisa, visualizador, dono)
+        self.assertTrue(criado)
+        self.assertTrue(pode_visualizar(visualizador, self.pesquisa))
+        self.assertFalse(pode_gerenciar(visualizador, self.pesquisa))
+
+        # E fica na cadeia de auditoria.
+        self.assertIn("visualizador_adicionado",
+                      list(self.pesquisa.eventos.values_list("tipo", flat=True)))
+
+        from .servicos import remover_visualizador
+        self.assertTrue(remover_visualizador(self.pesquisa, visualizador, dono))
+        self.assertFalse(pode_visualizar(visualizador, self.pesquisa))
+
+    def test_criar_pesquisa_de_definicao_grava_o_dono(self):
+        from .servicos import criar_pesquisa_de_definicao
+
+        dono = self._pesquisador("dona4")
+        pesquisa = criar_pesquisa_de_definicao({
+            "nome": "Com dono", "slug": "com-dono",
+            "perguntas": [{"codigo": "q", "texto": "?", "tipo": "escala"}],
+            "populacoes": [{"nome": "s1"}],
+        }, dono=dono)
+        self.assertEqual(pesquisa.dono, dono)
+
+        orfa = criar_pesquisa_de_definicao({
+            "nome": "Sem dono", "slug": "sem-dono",
+            "perguntas": [{"codigo": "q", "texto": "?", "tipo": "escala"}],
+            "populacoes": [{"nome": "s1"}],
+        })
+        self.assertIsNone(orfa.dono)
+
+    def test_comando_criar_pesquisa_aceita_dono(self):
+        from io import StringIO
+
+        from django.core.management import call_command
+
+        dono = self._pesquisador("dona5")
+        arquivo = self._arquivo_pesquisa("cli-com-dono")
+        call_command("criar_pesquisa", arquivo, dono=dono.get_username(), stdout=StringIO())
+
+        from .models import Pesquisa
+        self.assertEqual(Pesquisa.objects.get(slug="cli-com-dono").dono, dono)
+
+    def _arquivo_pesquisa(self, slug):
+        import json
+        import tempfile
+
+        config = {
+            "nome": slug, "slug": slug,
+            "perguntas": [{"codigo": "q", "texto": "?", "tipo": "escala"}],
+            "populacoes": [{"nome": "s1"}],
+        }
+        arquivo = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
+        json.dump(config, arquivo)
+        arquivo.close()
+        return arquivo.name
