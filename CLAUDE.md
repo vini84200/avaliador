@@ -228,6 +228,21 @@ not implementation details to refactor away:
 - **Consent gates the queue.** If `Pesquisa.termo_consentimento` is set,
   `avaliar` redirects to `instrucoes` until `Participacao.consentimento_em` is
   recorded.
+- **A pesquisador sees only their own studies.** `Pesquisa.dono` (nullable)
+  restricts every admin surface — changelists, the seven `PesquisaAdmin`/
+  `PopulacaoAdmin`/`ItemAdmin` custom views, the wizard steps — to the owner
+  (`servicos.pode_gerenciar`), except superusers (see everything) and orphan
+  studies with `dono=None` (visible to any pesquisador, so pre-existing
+  studies don't silently disappear behind a control that didn't exist when
+  they were created). None of these ~15 surfaces share a common gate — each
+  was patched individually (`RestritoAoDonoAdminMixin` for `ModelAdmin`
+  querysets, explicit checks for the raw `get_object_or_404` bypasses) — so a
+  new admin surface on `Pesquisa` or anything hanging off it needs the same
+  treatment, not an assumption that `get_queryset` alone covers it.
+  `Visualizador` grants read-only access (analysis, audit trail, exports —
+  never unlock, never management) to one study for a user who need not be
+  staff or a pesquisador at all; `servicos.pode_visualizar` is the single
+  predicate both `views.py` and the admin check.
 - **No statistics are implemented in this project.** Everything is delegated to
   scipy (rank tests, bootstrap, distributions), statsmodels (Holm correction)
   and the `krippendorff` package (agreement). They are hard runtime

@@ -93,8 +93,9 @@ que chegam pelo Traefik.
 
 | Papel | Como criar | Pode |
 | --- | --- | --- |
-| **Coordenação** (superusuário) | `createsuperuser` ou variáveis do compose | tudo, inclusive gerir contas |
-| **Pesquisador** | `criar_pesquisador <nome>` | conduzir estudos pela interface: criar pesquisas, importar itens, incluir avaliadores, sortear filas, abrir/encerrar coleta e ler a análise |
+| **Coordenação** (superusuário) | `createsuperuser` ou variáveis do compose | tudo, inclusive gerir contas e ver toda pesquisa de qualquer pesquisador |
+| **Pesquisador** | `criar_pesquisador <nome>` | conduzir estudos pela interface: criar pesquisas, importar itens, incluir avaliadores, sortear filas, abrir/encerrar coleta e ler a análise — só das próprias pesquisas (veja abaixo) |
+| **Visualizador** | pela interface, em *Visualizadores* na gestão de uma pesquisa | só ler análise, auditoria e exportações de uma pesquisa específica — nunca desbloquear nem gerir |
 | **Avaliador** | pela interface, em *Avaliadores* | apenas responder sua própria fila |
 
 ```bash
@@ -103,6 +104,23 @@ docker compose exec web python manage.py criar_pesquisador maria.pesquisadora
 
 O pesquisador **não é superusuário** e não pode editar respostas — resultado de
 avaliação não deve ser alterável por quem conduz o estudo.
+
+**Cada pesquisa tem um dono** — quem a criou (via assistente, `criar_pesquisa
+--dono` ou o formulário de definição no admin) — e só ele, além da
+coordenação, vê e gerencia essa pesquisa: outro pesquisador não a enxerga em
+lugar nenhum do admin, nem alcança suas telas de gestão pela URL. Uma pesquisa
+sem dono registrado (criada antes deste controle existir, ou por linha de
+comando sem `--dono`) fica **órfã**: visível a qualquer pesquisador, para não
+esconder histórico por uma migração que ninguém pediu.
+
+Um **visualizador** não precisa ser pesquisador nem ter acesso de staff — é só
+uma conta com concessão de leitura a uma pesquisa específica, criada na tela
+*Visualizadores* do painel de gestão (mesma mecânica de *Avaliadores*: um
+nome por linha, senha gerada e mostrada uma única vez). Ele vê análise,
+auditoria e exportações da pesquisa concedida, aparece no seu próprio painel
+com o selo "visualizador", e nunca alcança o desbloqueio de populações nem
+qualquer outra pesquisa. Cada concessão fica registrada na cadeia de
+auditoria.
 
 ---
 
