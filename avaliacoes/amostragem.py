@@ -73,7 +73,7 @@ def _sortear_por_populacao(itens, quantidade, aleatorio, equivalentes_usadas=Non
     return escolhidos
 
 
-def planejar_pesquisa(pesquisa, participacoes=None):
+def planejar_pesquisa(pesquisa, participacoes=None, avisos=None):
     """Monta (sem gravar) a fila de cada participação. Devolve {participacao: [(item, tipo, original_idx)]}.
 
     A ordenação explícita por `id` abaixo é parte da prova, não estética. Sem
@@ -82,6 +82,10 @@ def planejar_pesquisa(pesquisa, participacoes=None):
     recomputar as filas a partir da semente revelada. Reprodutibilidade é o que
     o desenho promete; ela precisa valer entre processos e entre bancos, não só
     dentro da mesma execução.
+
+    Se `avisos` (uma lista) for passada, mensagens ("aviso", texto) de
+    problemas não-fatais — como pool de itens insuficiente para dar a mesma
+    cota a todo mundo — são acrescentadas nela.
     """
     participacoes = list(
         participacoes or pesquisa.participacoes.filter(ativa=True).order_by("id")
@@ -121,15 +125,35 @@ def planejar_pesquisa(pesquisa, participacoes=None):
     exclusivos_disponiveis = [i for i in normais if i.id not in ids_sobrepostos]
     aleatorio.shuffle(exclusivos_disponiveis)
 
+    # A parte exclusiva sai de um pool comum, para que avaliadores diferentes
+    # vejam itens diferentes fora da sobreposição. A cota é fixada UMA vez,
+    # antes do laço: repartir o pool pelo número de avaliadores, e não deixar
+    # cada um pedir sua conta cheia por ordem de chegada, é o que evita que os
+    # primeiros esvaziem o pool e os últimos da lista fiquem com filas menores
+    # — o mesmo viés de população-vs-avaliador que o balanceamento entre
+    # populações já existe para evitar, só que agora entre avaliadores.
+    faltam = n_unicos - len(sobrepostos)
+    cota_exclusiva = faltam
+    necessario = faltam * len(participacoes)
+    if necessario and len(exclusivos_disponiveis) < necessario:
+        cota_exclusiva = len(exclusivos_disponiveis) // len(participacoes)
+        if avisos is not None:
+            avisos.append((
+                "aviso",
+                f"Itens insuficientes para dar {faltam} exclusivos a cada um dos "
+                f"{len(participacoes)} avaliadores (havia {len(exclusivos_disponiveis)} no "
+                f"total, fora sobreposição e ouro). Cada avaliador recebeu {cota_exclusiva} "
+                "em vez disso — a fila ficou mais curta que 'itens por avaliador', mas "
+                "igual entre todos. Importe mais itens ou reduza 'itens por avaliador'/"
+                "aumente a sobreposição para restaurar o tamanho pretendido.",
+            ))
+
     planos = {}
     for participacao in participacoes:
-        # A parte exclusiva sai de um pool que vai sendo consumido, para que
-        # avaliadores diferentes vejam itens diferentes fora da sobreposição.
-        faltam = n_unicos - len(sobrepostos)
         # Parte das chaves já vem dos itens sobrepostos, comuns a todos.
         equivalentes_usadas = set(equivalentes_sobrepostas)
         exclusivos = _sortear_por_populacao(
-            exclusivos_disponiveis, faltam, aleatorio, equivalentes_usadas
+            exclusivos_disponiveis, cota_exclusiva, aleatorio, equivalentes_usadas
         )
         ids_usados = {i.id for i in exclusivos}
         exclusivos_disponiveis = [i for i in exclusivos_disponiveis if i.id not in ids_usados]

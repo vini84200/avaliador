@@ -149,6 +149,26 @@ class TestesAmostragem(BaseComPesquisa):
             # confundiria efeito de população com efeito de avaliador.
             self.assertLessEqual(max(contagem.values()) - min(contagem.values()), 1, contagem)
 
+    def test_fila_fica_igual_entre_avaliadores_mesmo_com_pool_insuficiente(self):
+        """Reproduz o relato real: avaliadores recebendo 60/31/16 itens.
+
+        A causa era um pool de itens exclusivos compartilhado e consumido em
+        ordem — quem vinha primeiro na lista de participações levava a cota
+        cheia, e cada um seguinte recebia o que sobrava, até não sobrar nada.
+        Aqui há só 20 itens por população (40 no total) para 5 avaliadores
+        pedindo 20 cada, sem sobreposição — claramente insuficiente — e mesmo
+        assim todos precisam sair com o mesmo tamanho de fila.
+        """
+        self.montar(n_populacoes=2, itens_por_populacao=10, n_avaliadores=5,
+                    itens_por_avaliador=20, fracao_sobreposicao=0, fracao_reteste=0,
+                    itens_ouro_por_avaliador=0)
+        avisos = []
+        planos = planejar_pesquisa(self.pesquisa, avisos=avisos)
+        tamanhos = {len(fila) for fila in planos.values()}
+        self.assertEqual(len(tamanhos), 1, f"filas de tamanhos diferentes: {tamanhos}")
+        self.assertTrue(avisos, "pool insuficiente devia gerar aviso")
+        self.assertEqual(avisos[0][0], "aviso")
+
     def test_sorteio_nao_depende_da_ordem_que_o_banco_devolve(self):
         """O plano precisa ser determinado pela semente, e só por ela.
 

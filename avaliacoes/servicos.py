@@ -276,7 +276,7 @@ def resumo_itens_ouro(pesquisa):
 
 def sortear_filas(pesquisa, usuario=None, substituir=False):
     """Monta as filas. Devolve [(nível, mensagem)]."""
-    from .amostragem import sortear
+    from .amostragem import aplicar_plano, planejar_pesquisa
 
     if not pesquisa.participacoes.filter(ativa=True).exists():
         return [("erro", "Nenhum avaliador ativo — inclua avaliadores antes de sortear.")]
@@ -285,7 +285,10 @@ def sortear_filas(pesquisa, usuario=None, substituir=False):
     # resultado, e sortear de novo com outra semente até gostar do que saiu.
     mensagens = list(comprometer_semente(pesquisa, usuario))
 
-    criadas = sortear(pesquisa, substituir=substituir)
+    avisos_do_sorteio = []
+    planos = planejar_pesquisa(pesquisa, avisos=avisos_do_sorteio)
+    criadas = aplicar_plano(planos, substituir=substituir)
+    mensagens += avisos_do_sorteio
     if not criadas:
         return mensagens + [("aviso", "Nada a sortear: todos os avaliadores já têm fila.")]
 
